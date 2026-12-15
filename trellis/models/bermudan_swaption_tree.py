@@ -18,7 +18,6 @@ import trellis.models.trees.models as tree_models
 from trellis.models.short_rate_lattice import resolve_short_rate_lattice_inputs
 from trellis.models.trees.control import (
     lattice_step_from_time,
-    lattice_steps_from_timeline,
     resolve_lattice_exercise_policy_from_control_style,
 )
 from trellis.models.trees.lattice import (
@@ -129,21 +128,17 @@ def resolve_bermudan_swaption_tree_inputs(
         exercise_dates,
         model_time_day_count,
     )
-    option_horizon = _quantize_time(
-        float(
-            year_fraction(
-                settlement,
-                max(exercise_dates),
-                model_time_day_count,
-            )
-        ),
-        frequency=exercise_frequency,
-    )
-    tenor = _quantize_time(
-        float(year_fraction(swap_start, spec.swap_end, model_time_day_count)),
-        frequency=_frequency_per_year(spec.swap_frequency),
-    )
-    tree_horizon = option_horizon + tenor
+    option_horizon = float(year_fraction(settlement, max(exercise_dates), model_time_day_count))
+    tenor = float(year_fraction(swap_start, spec.swap_end, model_time_day_count))
+    if getattr(spec, "model_time_day_count", None) is None:
+        option_horizon = _quantize_time(option_horizon, frequency=exercise_frequency)
+        tenor = _quantize_time(tenor, frequency=_frequency_per_year(spec.swap_frequency))
+        tree_horizon = option_horizon + tenor
+    else:
+        # Keep the multi-exercise calibration horizon, but include the final
+        # absolute payment even when the clock is not additive across dates.
+        maturity = float(year_fraction(settlement, spec.swap_end, model_time_day_count))
+        tree_horizon = max(maturity, option_horizon + tenor)
     if tree_horizon <= 0.0:
         raise ValueError("Bermudan swaption tree horizon must be positive")
     if tenor <= 0.0:
@@ -228,19 +223,39 @@ def build_bermudan_swaption_coupon_map(
     )
     coupon_by_step: dict[int, float] = {}
     model_time_day_count = _model_time_day_count(spec)
-    exercise_frequency = _infer_schedule_frequency(
-        _normalized_exercise_dates(spec.exercise_dates),
-        model_time_day_count,
-    )
+    exercise_dates = _normalized_exercise_dates(spec.exercise_dates)
+    exercise_frequency = _infer_schedule_frequency(exercise_dates, model_time_day_count)
+    start_time = float(year_fraction(settlement, swap_start, model_time_day_count))
+    explicit_clock = getattr(spec, "model_time_day_count", None) is not None
     first_exercise_step = lattice_step_from_time(
-        _quantize_time(
-            float(year_fraction(settlement, swap_start, model_time_day_count)),
-            frequency=exercise_frequency,
-        ),
+        start_time if explicit_clock else _quantize_time(start_time, frequency=exercise_frequency),
         dt=dt,
         n_steps=n_steps,
         allow_terminal_step=True,
     )
+    if explicit_clock:
+        if first_exercise_step is None:
+            raise ValueError("Swap start falls outside the coupon grid")
+        exercise_by_step = {
+            lattice_step_from_time(
+                year_fraction(settlement, event, model_time_day_count), dt=dt, n_steps=n_steps,
+            ): event
+            for event in exercise_dates if settlement < event < spec.swap_end
+        }
+        previous = first_exercise_step
+        for period in payment_timeline:
+            step = lattice_step_from_time(period, dt=dt, n_steps=n_steps)
+            if step is None or step <= previous:
+                raise ValueError("Lattice cannot represent distinct swaption coupon dates")
+            if step in exercise_by_step and exercise_by_step[step] != period.payment_date:
+                raise ValueError("Lattice merges distinct exercise and coupon dates")
+            if period.accrual_fraction is None:
+                raise ValueError("Swaption coupon requires an accrual fraction")
+            coupon_by_step[step] = (
+                float(spec.notional) * float(spec.strike) * period.accrual_fraction
+            )
+            previous = step
+        return coupon_by_step
     if first_exercise_step is None:
         return coupon_by_step
     frequency_per_year = _frequency_per_year(spec.swap_frequency)
@@ -280,16 +295,19 @@ def build_bermudan_swaption_exercise_policy(
     frequency = _infer_schedule_frequency(exercise_dates, model_time_day_count)
     exercise_steps: list[int] = []
     for exercise_date in exercise_dates:
-        quantized_time = _quantize_time(
-            float(year_fraction(settlement, exercise_date, model_time_day_count)),
-            frequency=frequency,
-        )
+        exercise_time = float(year_fraction(settlement, exercise_date, model_time_day_count))
+        if getattr(spec, "model_time_day_count", None) is None:
+            exercise_time = _quantize_time(exercise_time, frequency=frequency)
         step = lattice_step_from_time(
-            quantized_time,
+            exercise_time,
             dt=dt,
             n_steps=n_steps,
             allow_terminal_step=True,
         )
+        if getattr(spec, "model_time_day_count", None) is not None and (
+            step is None or step >= n_steps or step in exercise_steps
+        ):
+            raise ValueError("Lattice cannot represent distinct swaption exercise dates")
         if step is not None:
             exercise_steps.append(step)
     return resolve_lattice_exercise_policy_from_control_style(
@@ -341,16 +359,19 @@ def compile_bermudan_swaption_contract_spec(
             control=None,
         )
 
-    frequency_per_year = _frequency_per_year(spec.swap_frequency)
-    tenor = float(
-        year_fraction(swap_start, spec.swap_end, _model_time_day_count(spec))
-    )
-    quantized_tenor = round(tenor * frequency_per_year) / frequency_per_year
-    first_exercise_step = min(valid_exercise_steps)
-    swap_end_step = min(
-        int(round((first_exercise_step * lattice.dt + quantized_tenor) / lattice.dt)),
-        lattice.n_steps,
-    )
+    if getattr(spec, "model_time_day_count", None) is not None:
+        swap_end_step = max(coupon_by_step)
+        if max(valid_exercise_steps) >= swap_end_step:
+            raise ValueError("Lattice must separate exercise from the final coupon")
+    else:
+        frequency_per_year = _frequency_per_year(spec.swap_frequency)
+        tenor = float(year_fraction(swap_start, spec.swap_end, _model_time_day_count(spec)))
+        quantized_tenor = _quantize_time(tenor, frequency=frequency_per_year)
+        first_exercise_step = min(valid_exercise_steps)
+        swap_end_step = min(
+            int(round((first_exercise_step * lattice.dt + quantized_tenor) / lattice.dt)),
+            lattice.n_steps,
+        )
     payer_swap_values = {
         step: _compute_payer_swap_values_at_step(
             lattice,
@@ -396,9 +417,8 @@ def price_bermudan_swaption_on_lattice(
 ) -> float:
     """Price a Bermudan swaption on a pre-built lattice.
 
-    This intentionally mirrors the checked-in T04 Bermudan tree reference: the
-    option is a Bermudan claim on node-wise swap values, and the underlying swap
-    keeps the same quantized tenor measured from the first exercise date.
+    An explicit model clock maps dated coupons to the lattice. Omitting it
+    preserves the quantized tenor of the checked-in T04 reference.
     """
     if contract_spec is None:
         if spec is None or settlement is None:

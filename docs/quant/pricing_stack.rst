@@ -1034,6 +1034,15 @@ target is accepted only under its separately authored sampling tolerance.
 The semantic contract records a valuation-only exercise-value obligation.
 No contractual cash/physical settlement convention or delivery lifecycle is
 modeled; in particular, this does not establish par-yield cash-annuity pricing.
+
+With an explicit ``model_time_day_count``, the tree maps each exercise and
+fixed coupon payment independently to the nearest lattice step using time
+from settlement. Coupon amounts use the fixed leg's accrual fractions.
+Principal falls on the last coupon step. The grid must separate distinct
+dates and contain the payment schedule. Same-day exercise excludes the
+coupon due that day from the remaining swap. Omitting the model clock
+preserves the legacy frequency-based tree convention used by T04.
+
 When a comparison authors only per-target tolerances, every non-reference
 target must have an explicit tolerance; the runtime does not infer one from
 another target's allowance.

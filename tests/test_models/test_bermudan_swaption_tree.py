@@ -197,6 +197,58 @@ def test_distinct_model_clock_drives_tree_horizon_exercise_and_coupon_steps():
     assert max(coupons) * lattice.dt == pytest.approx(50.0)
 
 
+def test_explicit_act365_maps_dated_coupons_and_principal_without_step_drift():
+    start = date(2025, 2, 15)
+    end = date(2026, 2, 15)
+    spec = BermudanSwaptionTreeSpec(
+        notional=100, strike=0.05, exercise_dates=(start,), swap_end=end,
+        swap_frequency=Frequency.SEMI_ANNUAL, day_count=DayCountConvention.ACT_360,
+        model_time_day_count=DayCountConvention.ACT_365,
+    )
+    middle = date(2025, 8, 15)
+    days = (end - SETTLE).days
+    coupons = build_bermudan_swaption_coupon_map(
+        spec, settlement=SETTLE, swap_start=start, dt=1 / 365, n_steps=days,
+    )
+    assert coupons == pytest.approx({
+        (middle - SETTLE).days: 5 * (middle - start).days / 360,
+        days: 5 * (end - middle).days / 360,
+    })
+    lattice = build_bermudan_swaption_lattice(
+        _market_state(), spec, n_steps=31, mean_reversion=0.05, sigma=0.01,
+    )
+    assert lattice.dt == pytest.approx(days / 365 / 31)
+    contract = compile_bermudan_swaption_contract_spec(lattice, spec=spec, settlement=SETTLE)
+    assert contract.control.exercise_steps == (round((start - SETTLE).days * 31 / days),)
+    assert price_bermudan_swaption_on_lattice(lattice, contract_spec=contract) > 0
+
+
+@pytest.mark.parametrize("dt,steps", [(0.5, 2), (1.0, 4)])
+def test_explicit_clock_rejects_truncated_or_collapsed_coupon_grid(dt, steps):
+    spec = BermudanSwaptionTreeSpec(
+        notional=100, strike=0.05, exercise_dates=(date(2025, 11, 15),),
+        swap_end=date(2026, 11, 15), swap_frequency=Frequency.QUARTERLY,
+        model_time_day_count=DayCountConvention.ACT_365,
+    )
+    with pytest.raises(ValueError, match="coupon"):
+        build_bermudan_swaption_coupon_map(
+            spec, settlement=SETTLE, swap_start=spec.exercise_dates[0], dt=dt, n_steps=steps,
+        )
+
+
+def test_explicit_clock_preserves_exercise_order_relative_to_coupon():
+    spec = BermudanSwaptionTreeSpec(
+        notional=100, strike=0.05,
+        exercise_dates=(date(2025, 11, 15), date(2026, 5, 14)),
+        swap_end=date(2026, 11, 15), model_time_day_count=DayCountConvention.ACT_365,
+    )
+    grid = dict(settlement=SETTLE, swap_start=spec.exercise_dates[0], dt=0.05, n_steps=60)
+    with pytest.raises(ValueError, match="coupon"):
+        build_bermudan_swaption_coupon_map(spec, **grid)
+    same_day = replace(spec, exercise_dates=(spec.exercise_dates[0], date(2026, 5, 15)))
+    assert tuple(build_bermudan_swaption_coupon_map(same_day, **grid)) == (30, 40)
+
+
 def test_bermudan_swaption_lattice_uses_resolved_mean_reversion(monkeypatch):
     import trellis.models.bermudan_swaption_tree as module
 
