@@ -665,3 +665,28 @@ Read Next
 - :doc:`audit_and_observability`
 - :doc:`task_and_eval_loops`
 - :doc:`../quant/index`
+
+Optional native pricing
+-----------------------
+
+On CPython, setuptools attempts to build private C++17 extensions with the
+platform compiler. No NumPy headers or external runtime service are required.
+Use a clean checkout or build from the sdist to avoid stale in-place binaries.
+Set ``TRELLIS_BUILD_NATIVE=0`` for a pure Python wheel, or ``1`` to require a
+successful build as in the CI package job. For local development from the
+repository root, run the following in the project environment.
+
+.. code-block:: shell
+
+   TRELLIS_BUILD_NATIVE=1 python3 setup.py build_ext --inplace --force
+   TRELLIS_BUILD_NATIVE=1 python3 -m pytest tests/test_models/test_native_crr.py -q
+   TRELLIS_BUILD_NATIVE=1 python3 -m pytest tests/test_models/test_pde/test_native_adi.py -q
+   python3 -m scripts.benchmark_native_crr
+   python3 -m scripts.benchmark_native_adi
+
+Both benchmarks check price parity, warm each case and report seven samples
+in milliseconds. The CRR benchmark times the scalar and primitive-composed
+routes separately. The ADI benchmark includes the public result wrapper and
+compares to vectorized NumPy using the same grid and boundaries.
+Set ``TRELLIS_DISABLE_NATIVE=1`` to force reference execution at runtime.
+The extensions do single-threaded scalar pricing with the GIL held.

@@ -779,3 +779,20 @@ References
 - Kirkby, Dang & Nguyen (2020), *A General CTMC Approximation for
   Multi-Asset Option Pricing*
 - See ``trellis_lattice_algebra_design.md`` for full reference list
+
+American put rollback
+---------------------
+
+The optional C++ kernel prices an unrestricted one-factor CRR American put.
+At each node it takes the larger of discounted continuation and intrinsic
+value, including at the root. The direct scalar tree helper computes powers
+of the up and down multipliers once and stores two value rows. This takes
+linear space and quadratic work in the step count. An eligible compiled
+contract passed to ``price_on_lattice`` instead reads the supplied states,
+discounts and both transition probabilities, including node edits. Building
+that dense lattice still takes quadratic space.
+
+Scheduled exercise, custom callbacks, overlays, observations and other
+models retain the existing rollback. The extension is limited to scalar
+results and does not implement a derivative rule. The differentiable tree
+and agent recipe APIs are unchanged.
