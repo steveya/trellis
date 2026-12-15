@@ -2232,3 +2232,11 @@ If required market data is missing, you get a helpful error:
    MissingCapabilityError: Missing market data: ['black_vol_surface']
      Missing market data: 'black_vol_surface' — Black (lognormal) implied volatility surface.
        How to provide: Session(vol_surface=FlatVol(0.20))
+
+Optional compiled pricing
+-------------------------
+
+A build with the optional C++ extension automatically accelerates standard
+CRR American puts. Keep using the same specifications, market inputs and
+pricing methods. Set ``TRELLIS_DISABLE_NATIVE=1`` to compare with the Python
+implementation. An installation without the extension uses Python.

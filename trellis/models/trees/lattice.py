@@ -972,6 +972,13 @@ def build_rate_lattice(
     return lattice
 
 
+def _crr_factors(sigma, dt, carry_rate):
+    u = raw_np.exp(sigma * raw_np.sqrt(dt))
+    d = 1.0 / u
+    p = (raw_np.exp(carry_rate * dt) - d) / (u - d)
+    return u, d, p
+
+
 def _build_spot_lattice_impl(
     S0: float,
     r: float,
@@ -998,9 +1005,7 @@ def _build_spot_lattice_impl(
     carry_rate = float(r) - float(dividend_yield)
     model_key = str(model).strip().lower()
     if model_key in {"crr", "cox_ross_rubinstein"}:
-        u = raw_np.exp(sigma * raw_np.sqrt(dt))
-        d = 1.0 / u
-        p = (raw_np.exp(carry_rate * dt) - d) / (u - d)
+        u, d, p = _crr_factors(sigma, dt, carry_rate)
     elif model_key in {"jarrow_rudd", "jr"}:
         u = raw_np.exp((carry_rate - 0.5 * sigma ** 2) * dt + sigma * raw_np.sqrt(dt))
         d = raw_np.exp((carry_rate - 0.5 * sigma ** 2) * dt - sigma * raw_np.sqrt(dt))
