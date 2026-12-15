@@ -40,12 +40,12 @@ legacy baseline remains an incompleteness inventory, never permission to price.
 | 10 | `QUA-1247` | In Progress | Six authored pricing/analytics contracts and an exact T82 hold replace seven title-derived bootstraps |
 | 10.1 | `QUA-1255` | Done | T02/T17 receive authored callable pricing fixtures |
 | 10.2 | `QUA-1260` | Done | Date-preserving parallel curve shifts support the authored callable fixture |
-| 10.3 | `QUA-1258` | In Progress | T89 receives an authored same-payoff, constant-zero-OAS duration comparison; prerequisites are Done |
+| 10.3 | `QUA-1258` | Done | T89 compares effective duration on the same callable payoff at constant zero OAS |
 | 10.4 | `QUA-1262` | In Progress | T82 receives an exact proof hold listing missing analytics inputs, with zero execution attempts |
 | 10.5 | `QUA-1254` | Done | T73 values the positive payer swap NPV at exercise and discounts it to valuation |
 | 10.6 | `QUA-1256` | Done | E22 compares Black caplets with seeded Monte Carlo sampling of independent lognormal forward marginals |
 | 10.7 | `QUA-1257` | Done | T102 receives an authored terminal-basket contract |
-| 10.8 | `QUA-1259` | Backlog | Remove obsolete pricing bootstraps after QUA-1258 and QUA-1262 |
+| 10.8 | `QUA-1259` | Backlog | Remove obsolete pricing bootstraps after QUA-1262 establishes the T82 hold |
 | 11 | `QUA-1261` | Backlog | Preserve authored market state in generic OAS solving; separate from T89's zero-OAS identity |
 | 12 | `QUA-1263` | Backlog | Report exercised pricing seeds truthfully for the remaining authored stochastic tasks |
 | 13 | `QUA-1264` | Backlog | Shared comparisons reject invalid numeric/status/unit evidence beyond T89's bounded profile |
@@ -54,7 +54,7 @@ legacy baseline remains an incompleteness inventory, never permission to price.
 | 16 | `QUA-1252` | Backlog | Remove implicit 5% comparison tolerance after QUA-1247 closes |
 
 Linear is the source of truth. The last full reconciliation was on 2026-09-13.
-The E22 status and active QUA-1259 blockers were checked on 2026-12-15.
+The E22 and T89 statuses and active QUA-1259 blockers were checked on 2026-12-15.
 Completed upstream tickets may remain in Linear's dependency history and are
 not active blockers. Parallel work must use isolated branches/worktrees; merged
 manifest changes require a freshly reviewed combined baseline fingerprint.
@@ -88,7 +88,19 @@ using independent lognormal forward marginals. The strict offline replay
 differed by 0.0267% against a 0.5% tolerance. The plain cap and floor route
 rejects contradictory instrument aliases and callable or collar terms.
 
-T89 remains in draft review. T82 still requires an explicit hold with zero attempts.
+`QUA-1258` merged in [PR #899](https://github.com/steveya/trellis/pull/899)
+as `fbef7dfe9`. T89 compares two duration calculations for the same
+Hull-White payoff at zero OAS. With symmetric 25 bp shifts, both returned
+5.533555 years using the same USD 96.825297 holder PV. This checks internal
+consistency only. The runner validates the price and duration metadata and
+uses the same proof identity for admission and execution.
+
+The two merges removed four E22 findings and five T89 findings from the
+post-T73 baseline, leaving 576 findings across 119 incomplete rows. The
+combined release gate and both fresh offline replays passed. T38 replay
+remained unsupported and neither canary had a drift checkpoint. The only
+remaining prerequisite for `QUA-1259` is the T82 hold with zero execution
+attempts (`QUA-1262`).
 
 `QUA-1247` closes only after six exact authored pricing/analytics replays,
 the T82 zero-attempt hold, the preserved T09 block, bootstrap reachability
