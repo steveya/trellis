@@ -209,6 +209,18 @@ failures before ordinary generation. This is not generic joint-forward process
 support. The loaded E22 end-to-end test also evaluates the ordinary pre-generation
 gate, so an exact-binding replay cannot hide a route-admission failure.
 
+For plain cap/floor Monte Carlo, the route rejects `n_steps`, `mean_reversion`,
+`a`, `sigma`, `discount_curve`, `forward_curve`, `vol`, `is_payer`, `shift` and
+`sabr` by key presence, including zero and null values. The helper ignores
+these inputs. It uses the bound market, path count and seed.
+
+Admission accepts only `ACT/365` for an authored `model_time_day_count`.
+Benchmark and semantic hydration carry it through cap, floor and strip specs
+to the generated Monte Carlo call. The helper raises `NotImplementedError`
+when an inferred timeline on time-only curves uses another clock. Explicit
+periods, date-aware curves and inferred ACT/365 schedules honor the assertion.
+Omission preserves the existing timeline.
+
 The exact validator accepts the authored source row and its canonical
 materialized market envelope. It rejects altered economics, controls or
 scenario values before build. The title is descriptive only, and the

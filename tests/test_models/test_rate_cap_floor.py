@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -85,6 +86,80 @@ def test_rate_cap_floor_strip_monte_carlo_tracks_analytical_reference():
     assert analytical > 0.0
     assert monte_carlo > 0.0
     assert monte_carlo == pytest.approx(analytical, rel=0.20)
+
+
+@pytest.mark.parametrize("instrument_class", ["cap", "floor"])
+def test_monte_carlo_declared_model_clock_rejects_inferred_act360(instrument_class):
+    market = _market_state()
+    spec = _cap_spec()
+    # Omission retains the time-only curve / inferred ACT/360 schedule behavior.
+    assert price_rate_cap_floor_strip_monte_carlo(
+        market, spec, instrument_class=instrument_class, n_paths=100, seed=7
+    ) > 0.0
+    with pytest.raises(NotImplementedError, match="model_time_day_count.*ACT/365"):
+        price_rate_cap_floor_strip_monte_carlo(
+            market, spec, instrument_class=instrument_class, n_paths=100, seed=7,
+            model_time_day_count="ACT/365",
+        )
+
+
+@pytest.mark.parametrize("instrument_class", ["cap", "floor"])
+def test_monte_carlo_spec_only_clock_survives_spec_coercion(instrument_class):
+    spec = SimpleNamespace(**vars(_cap_spec()), model_time_day_count="ACT/365")
+    with pytest.raises(NotImplementedError, match="model_time_day_count.*ACT/365"):
+        price_rate_cap_floor_strip_monte_carlo(
+            _market_state(), spec, instrument_class=instrument_class, n_paths=100,
+        )
+
+
+@pytest.mark.parametrize("instrument_class", ["cap", "floor"])
+@pytest.mark.parametrize(
+    "shape", ["explicit_periods", "schedule_aliases", "dated_discount", "dated_forecast", "inferred_act365"]
+)
+def test_monte_carlo_declared_model_clock_preserves_matching_execution(instrument_class, shape):
+    market = _market_state()
+    spec = _cap_spec()
+    kwargs = {}
+    if shape in {"explicit_periods", "schedule_aliases"}:
+        boundary = date(2025, 5, 15)
+        if shape == "explicit_periods":
+            kwargs["periods"] = (CapFloorPeriod(spec.start_date, boundary, boundary, spec.start_date),)
+        else:
+            kwargs.update(
+                accrual_dates=(spec.start_date, boundary),
+                coupon_dates=(boundary,),
+                fixing_dates=(spec.start_date,),
+            )
+    elif shape in {"dated_discount", "dated_forecast"}:
+        dated_curve = DateAwareFlatYieldCurve(value_date=SETTLE, flat_rate=0.05)
+        market = MarketState(
+            as_of=SETTLE,
+            settlement=SETTLE,
+            discount=dated_curve if shape == "dated_discount" else market.discount,
+            forecast_curves={"USD-SOFR-3M": dated_curve} if shape == "dated_forecast" else {},
+            vol_surface=market.vol_surface,
+        )
+        spec = _cap_spec(rate_index="USD-SOFR-3M" if shape == "dated_forecast" else None)
+    else:
+        spec = _cap_spec(day_count=DayCountConvention.ACT_365)
+    legacy_price = price_rate_cap_floor_strip_monte_carlo(
+        market, spec, instrument_class=instrument_class, n_paths=100, seed=7, **kwargs
+    )
+    assert price_rate_cap_floor_strip_monte_carlo(
+        market, spec, instrument_class=instrument_class, n_paths=100, seed=7,
+        model_time_day_count="ACT/365", **kwargs
+    ) == legacy_price
+
+
+@pytest.mark.parametrize("clock", ["ACT/360", "ACT/ACT", "ACT/365F", "", 0])
+@pytest.mark.parametrize("collar", [False, True])
+def test_monte_carlo_rejects_unsupported_model_clock_even_on_act365_execution(clock, collar):
+    kwargs = {"cap_strike": 0.04, "floor_strike": 0.03} if collar else {}
+    with pytest.raises(NotImplementedError, match="model_time_day_count.*ACT/365"):
+        price_rate_cap_floor_strip_monte_carlo(
+            _market_state(), _cap_spec(day_count=DayCountConvention.ACT_365),
+            model_time_day_count=clock, n_paths=100, **kwargs,
+        )
 
 
 def test_rate_cap_floor_strip_helpers_accept_keyword_contract_fields():

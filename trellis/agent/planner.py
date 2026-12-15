@@ -112,6 +112,7 @@ STATIC_SPECS: dict[str, SpecSchema] = {
             FieldDef("model", "str | None", "Cap/floor model override", "None"),
             FieldDef("shift", "float | None", "Shift for shifted-Black pricing", "None"),
             FieldDef("sabr", "dict[str, float] | None", "SABR parameter bundle", "None"),
+            FieldDef("model_time_day_count", "str | None", "Optional Monte Carlo model-clock assertion", "None"),
         ],
     ),
     "floor": SpecSchema(
@@ -129,6 +130,7 @@ STATIC_SPECS: dict[str, SpecSchema] = {
             FieldDef("model", "str | None", "Cap/floor model override", "None"),
             FieldDef("shift", "float | None", "Shift for shifted-Black pricing", "None"),
             FieldDef("sabr", "dict[str, float] | None", "SABR parameter bundle", "None"),
+            FieldDef("model_time_day_count", "str | None", "Optional Monte Carlo model-clock assertion", "None"),
         ],
     ),
     "period_rate_option_strip": SpecSchema(
@@ -160,6 +162,7 @@ STATIC_SPECS: dict[str, SpecSchema] = {
             FieldDef("model", "str | None", "Cap/floor model override", "None"),
             FieldDef("shift", "float | None", "Shift for shifted-Black pricing", "None"),
             FieldDef("sabr", "dict[str, float] | None", "SABR parameter bundle", "None"),
+            FieldDef("model_time_day_count", "str | None", "Optional Monte Carlo model-clock assertion", "None"),
         ],
     ),
     "callable_bond": SpecSchema(

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from dataclasses import replace
 from datetime import date
 from types import SimpleNamespace
 
@@ -101,6 +102,7 @@ def test_e22_generated_schema_keeps_explicit_schedule_and_controls():
     defaults = {field.name: field.default for field in schema.fields}
     assert defaults["n_paths"] == "100000"
     assert defaults["seed"] == "42"
+    assert defaults["model_time_day_count"] == "ACT/365"
     assert defaults["day_count"] == "DayCountConvention.ACT_360"
     assert defaults["frequency"] == "Frequency.QUARTERLY"
     assert "date(2025, 2, 15)" in defaults["fixing_dates"]
@@ -264,10 +266,69 @@ def test_e22_generated_monte_carlo_exercises_authored_controls():
         + "\n".join("    " + line for line in body.splitlines()),
         namespace,
     )
-    spec = SimpleNamespace(n_paths=1234, seed=17)
+    spec = SimpleNamespace(n_paths=1234, seed=17, model_time_day_count="ACT/365")
     assert namespace["evaluate"](SimpleNamespace(_spec=spec), object()) == 123.0
     assert captured["n_paths"] == 1234
     assert captured["seed"] == 17
+    assert captured["model_time_day_count"] == "ACT/365"
+
+
+@pytest.mark.parametrize("instrument_class", ["cap", "floor"])
+@pytest.mark.parametrize("comparison_target", [None, "monte_carlo"])
+def test_generated_cap_floor_preserves_clock_assertion_through_execution(
+    instrument_class, comparison_target
+):
+    from trellis.agent.executor import (
+        _generate_skeleton,
+        _hydrate_spec_schema_defaults_from_semantics,
+        _materialize_deterministic_exact_binding_module,
+    )
+    from trellis.agent.planner import STATIC_SPECS
+    from trellis.agent.semantic_contracts import make_period_rate_option_strip_contract
+    from trellis.core.market_state import MarketState
+    from trellis.curves.yield_curve import YieldCurve
+    from trellis.models.vol_surface import FlatVol
+
+    contract = make_period_rate_option_strip_contract(
+        description="Authored model clock",
+        instrument_class=instrument_class,
+        observation_schedule=("2025-02-15", "2025-05-15"),
+        preferred_method="monte_carlo",
+        term_fields={"model_time_day_count": "ACT/365"},
+    )
+    schema = _hydrate_spec_schema_defaults_from_semantics(
+        STATIC_SPECS[instrument_class], semantic_contract=contract,
+    )
+    defaults = {field.name: field.default for field in schema.fields}
+    assert defaults["model_time_day_count"] == "ACT/365"
+    plan = SimpleNamespace(
+        method="monte_carlo", instrument_type=instrument_class,
+        lane_exact_binding_refs=(
+            "trellis.models.rate_cap_floor.price_rate_cap_floor_strip_monte_carlo",
+        ),
+        primitive_plan=None,
+    )
+    skeleton = _generate_skeleton(schema, "Authored model clock", generation_plan=plan)
+    generated = _materialize_deterministic_exact_binding_module(
+        skeleton, plan, comparison_target=comparison_target,
+    )
+    assert generated is not None
+    namespace = {}
+    exec(generated.code, namespace)
+    spec = namespace[schema.spec_name](
+        notional=1_000_000, strike=0.04,
+        start_date=date(2025, 2, 15), end_date=date(2026, 2, 15),
+    )
+    assert spec.model_time_day_count == "ACT/365"
+    market = MarketState(
+        as_of=date(2024, 11, 15), settlement=date(2024, 11, 15),
+        discount=YieldCurve.flat(0.05), vol_surface=FlatVol(0.20),
+    )
+    with pytest.raises(NotImplementedError, match="model_time_day_count.*ACT/365"):
+        namespace[schema.class_name](spec).evaluate(market)
+    # The optional generated field leaves existing unasserted requests unchanged.
+    unasserted_spec = replace(spec, model_time_day_count=None)
+    assert namespace[schema.class_name](unasserted_spec).evaluate(market) > 0.0
 
 
 def test_e22_authored_black_caplets_match_seeded_forward_marginals():
@@ -293,6 +354,7 @@ def test_e22_authored_black_caplets_match_seeded_forward_marginals():
     assert overrides["fixing_dates"] == overrides["accrual_dates"][:-1]
     assert overrides["payment_dates"] == overrides["accrual_dates"][1:]
     assert overrides["start_date"] == date(2025, 2, 15)
+    assert overrides["model_time_day_count"] == "ACT/365"
     keys = (
         "notional",
         "strike",
@@ -310,7 +372,8 @@ def test_e22_authored_black_caplets_match_seeded_forward_marginals():
     kwargs["coupon_dates"] = overrides["payment_dates"]
     analytical = price_rate_cap_floor_strip_analytical(market, **kwargs)
     sampled = price_rate_cap_floor_strip_monte_carlo(
-        market, **kwargs, n_paths=overrides["n_paths"], seed=overrides["seed"]
+        market, **kwargs, n_paths=overrides["n_paths"], seed=overrides["seed"],
+        model_time_day_count=overrides["model_time_day_count"],
     )
     assert analytical == pytest.approx(27531.179158915023, rel=1e-12)
     assert sampled == pytest.approx(27538.523575656935, rel=1e-12)
@@ -328,6 +391,7 @@ def test_e22_loaded_contract_prices_both_declared_lanes_end_to_end(
 ):
     """Defend the authored contract across compilation, hydration and comparison."""
     import sys
+    from functools import wraps
     from pathlib import Path
     from types import SimpleNamespace
 
@@ -336,6 +400,7 @@ def test_e22_loaded_contract_prices_both_declared_lanes_end_to_end(
     import trellis.agent.model_audit as model_audit
     import trellis.agent.platform_requests as platform_requests
     import trellis.agent.platform_traces as platform_traces
+    import trellis.models.rate_cap_floor as rate_cap_floor
     from trellis.agent.build_gate import evaluate_pre_generation_gate
     from trellis.agent.offline_agents import offline_local_agent_run_scope
     from trellis.agent.task_runtime import run_task
@@ -345,6 +410,17 @@ def test_e22_loaded_contract_prices_both_declared_lanes_end_to_end(
     observed = []
     compiled_metadata = {}
     ordinary_gate_decisions = {}
+    exercised_clocks = []
+    monte_carlo = rate_cap_floor.price_rate_cap_floor_strip_monte_carlo
+
+    @wraps(monte_carlo)
+    def observed_monte_carlo(*args, **kwargs):
+        exercised_clocks.append(kwargs.get("model_time_day_count"))
+        return monte_carlo(*args, **kwargs)
+
+    monkeypatch.setattr(
+        rate_cap_floor, "price_rate_cap_floor_strip_monte_carlo", observed_monte_carlo
+    )
     materialize = executor._materialize_deterministic_exact_binding_module
 
     def observed_materialize(skeleton, generation_plan, **kwargs):
@@ -363,6 +439,42 @@ def test_e22_loaded_contract_prices_both_declared_lanes_end_to_end(
             ordinary_gate_decisions[target] = evaluate_pre_generation_gate(
                 None, ordinary_plan, semantic_blueprint=blueprint
             )
+            if target == "monte_carlo":
+                for ignored_control in (
+                    "n_steps", "mean_reversion", "a", "sigma",
+                    "discount_curve", "forward_curve", "vol",
+                    "is_payer", "shift", "sabr",
+                ):
+                    product = blueprint.contract.product
+                    contradictory = replace(
+                        blueprint,
+                        contract=replace(blueprint.contract, product=replace(
+                            product, term_fields={**product.term_fields, ignored_control: None},
+                        )),
+                    )
+                    gate = evaluate_pre_generation_gate(
+                        None, ordinary_plan, semantic_blueprint=contradictory,
+                    )
+                    assert gate.decision == "block"
+                    assert (
+                        f"unsupported_forward_marginal_profile:ignored_control:{ignored_control}"
+                        in gate.route_admissibility_failures
+                    )
+                product = blueprint.contract.product
+                wrong_clock = replace(blueprint, contract=replace(
+                    blueprint.contract, product=replace(
+                        product,
+                        term_fields={**product.term_fields, "model_time_day_count": "ACT/360"},
+                    ),
+                ))
+                gate = evaluate_pre_generation_gate(
+                    None, ordinary_plan, semantic_blueprint=wrong_clock,
+                )
+                assert gate.decision == "block"
+                assert (
+                    "unsupported_forward_marginal_profile:model_time_day_count"
+                    in gate.route_admissibility_failures
+                )
         return materialize(skeleton, generation_plan, **kwargs)
 
     def observed_price(payoff, market):
@@ -470,12 +582,14 @@ def test_e22_loaded_contract_prices_both_declared_lanes_end_to_end(
         "seed": 42,
     }
     assert observed
+    assert exercised_clocks and set(exercised_clocks) == {"ACT/365"}
     for spec, settlement in observed:
         assert settlement == date(2024, 11, 15)
         assert spec.notional == 1000000.0
         assert spec.strike == 0.04
         assert spec.n_paths == 100000
         assert spec.seed == 42
+        assert spec.model_time_day_count == "ACT/365"
         assert len(spec.accrual_dates) == 21
         assert spec.fixing_dates == spec.accrual_dates[:-1]
         assert spec.payment_dates == spec.accrual_dates[1:]

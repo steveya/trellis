@@ -628,6 +628,9 @@ def _hydrate_spec_schema_defaults_from_semantics(
         rate_index = term_fields.get("rate_index")
         if rate_index not in {None, ""}:
             overrides["rate_index"] = str(rate_index).strip()
+    elif spec_name in {"AgentCapSpec", "AgentFloorSpec"}:
+        if term_fields.get("model_time_day_count") is not None:
+            overrides["model_time_day_count"] = str(term_fields["model_time_day_count"])
     elif spec_name == "PeriodRateOptionStripSpec":
         def _date_default(value: object) -> str:
             parsed = value if isinstance(value, date) else date.fromisoformat(str(value))
@@ -643,7 +646,9 @@ def _hydrate_spec_schema_defaults_from_semantics(
             if term_fields.get(name):
                 dates = ", ".join(_date_default(value) for value in term_fields[name])
                 overrides[name] = f"({dates},)"
-        for name in ("rate_index", "calendar_name", "business_day_adjustment", "model"):
+        for name in (
+            "rate_index", "calendar_name", "business_day_adjustment", "model", "model_time_day_count",
+        ):
             if term_fields.get(name) is not None:
                 overrides[name] = str(term_fields[name])
         if term_fields.get("cap_floor") is not None:
@@ -7850,6 +7855,7 @@ def _deterministic_exact_binding_evaluate_body(
                 is_payer=getattr(spec, "is_payer", None),
                 n_paths=getattr(spec, "n_paths", 20000),
                 seed=getattr(spec, "seed", 42),
+                model_time_day_count=getattr(spec, "model_time_day_count", None),
                 notional=getattr(spec, "notional", None),
                 strike=(
                     getattr(spec, "strike", None)
@@ -7912,6 +7918,7 @@ def _deterministic_exact_binding_evaluate_body(
                 rate_index=spec.rate_index,
                 n_paths=getattr(spec, "n_paths", 20000),
                 seed=getattr(spec, "seed", 42),
+                model_time_day_count=getattr(spec, "model_time_day_count", None),
             )
             """
         ).rstrip()

@@ -1308,8 +1308,19 @@ profile only when the product, state, process, fixing-marginal storage,
 cashflow reducer and payment-forward measure agree. Declaring these route
 capabilities does not enable a general joint-forward model; incompatible
 profiles and calibration requests block before generation.
-It does not validate calibration,
+The proof does not validate calibration,
 shifted/normal volatility, seasoned fixings or production holiday rules.
+
+The Monte Carlo helper takes curves and Black volatility from the bound
+market. It uses the authored path count and seed. Admission rejects explicit
+short-rate dynamics, time steps, direct curve or volatility overrides, collar
+direction and analytical smile controls, even when their values are zero or null.
+
+An optional ``model_time_day_count="ACT/365"`` asserts the existing fixing
+clock. Explicit periods and date-aware curves use ACT/365 for model times
+independently of coupon accrual. When both curves use times and the helper
+infers the schedule, the timeline uses the accrual convention. In that case
+the assertion succeeds only for ACT/365. Omitting it preserves legacy pricing.
 
 Below those public callable wrappers, the reusable coupon/event/control layer
 now lives in ``trellis.models.short_rate_fixed_income``. Coupon schedule

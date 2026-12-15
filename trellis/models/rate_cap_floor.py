@@ -206,6 +206,7 @@ def _resolve_cap_floor_terms(
     spec: CapFloorSpec,
     *,
     periods: tuple[CapFloorPeriod, ...] | None = None,
+    model_time_day_count: str | None = None,
 ) -> tuple[_CapFloorTerm, ...]:
     if getattr(market_state, "discount", None) is None:
         raise ValueError("Cap/floor strip pricing requires market_state.discount")
@@ -214,6 +215,23 @@ def _resolve_cap_floor_terms(
 
     forward_curve = _resolve_forward_curve(market_state, spec)
     use_date_aware = _uses_date_aware_curve_conventions(market_state, forward_curve)
+    if model_time_day_count is not None:
+        if model_time_day_count != "ACT/365":
+            raise NotImplementedError(
+                "Cap/floor Monte Carlo model_time_day_count must be 'ACT/365' "
+                f"when declared, got {model_time_day_count!r}"
+            )
+        # Validate the same branch used below; do not change legacy model times.
+        if (
+            periods is None
+            and not use_date_aware
+            and spec.day_count != DayCountConvention.ACT_365
+        ):
+            raise NotImplementedError(
+                "Cap/floor Monte Carlo model_time_day_count='ACT/365' is unsupported "
+                "for an inferred non-ACT/365 timeline with time-only curves; "
+                "provide explicit periods or date-aware curves"
+            )
 
     timeline = ()
     if periods is None:
@@ -540,9 +558,18 @@ def price_rate_cap_floor_strip_monte_carlo(
     discount_curve=None,
     forward_curve=None,
     vol=None,
+    model_time_day_count: str | None = None,
 ) -> float:
-    """Price a non-callable cap/floor strip on the caplet-strip forward surface."""
+    """Price a non-callable cap/floor strip on the caplet-strip forward surface.
+
+    An optional ``model_time_day_count="ACT/365"`` asserts the existing execution
+    clock; it does not override it. Explicit periods, date-aware curves, or an
+    inferred ACT/365 timeline satisfy that assertion. ``None`` uses the spec's
+    assertion if present; otherwise the existing clock is left unasserted.
+    """
     del n_steps, mean_reversion, sigma, discount_curve, forward_curve, vol
+    if model_time_day_count is None:
+        model_time_day_count = getattr(spec, "model_time_day_count", None)
     _reject_callable_strip_terms(
         call_price=call_price,
         exercise_dates=exercise_dates,
@@ -572,6 +599,7 @@ def price_rate_cap_floor_strip_monte_carlo(
                 rate_index=rate_index,
                 calendar_name=calendar_name,
                 business_day_adjustment=business_day_adjustment,
+                model_time_day_count=model_time_day_count,
             )
         if floor_strike is not None:
             floor_value = price_rate_cap_floor_strip_monte_carlo(
@@ -590,6 +618,7 @@ def price_rate_cap_floor_strip_monte_carlo(
                 rate_index=rate_index,
                 calendar_name=calendar_name,
                 business_day_adjustment=business_day_adjustment,
+                model_time_day_count=model_time_day_count,
             )
         payer = True if is_payer is None else bool(is_payer)
         return float(cap_value - floor_value if payer else floor_value - cap_value)
@@ -607,7 +636,10 @@ def price_rate_cap_floor_strip_monte_carlo(
         business_day_adjustment=business_day_adjustment,
     )
     kind = _normalize_instrument_class(instrument_class)
-    terms = _resolve_cap_floor_terms(market_state, spec, periods=resolved_periods)
+    terms = _resolve_cap_floor_terms(
+        market_state, spec, periods=resolved_periods,
+        model_time_day_count=model_time_day_count,
+    )
     if not terms:
         return 0.0
 

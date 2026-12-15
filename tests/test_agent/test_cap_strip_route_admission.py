@@ -11,13 +11,14 @@ from trellis.agent.semantic_contract_compiler import compile_semantic_contract
 from trellis.agent.semantic_contracts import make_period_rate_option_strip_contract
 
 
-def _blueprint(instrument_class="cap"):
+def _blueprint(instrument_class="cap", *, term_fields=None):
     return compile_semantic_contract(
         make_period_rate_option_strip_contract(
             description="Uninformative label",
             instrument_class=instrument_class,
             observation_schedule=("2025-02-15", "2025-05-15"),
             preferred_method="monte_carlo",
+            term_fields=term_fields,
         ),
         preferred_method="monte_carlo",
     )
@@ -34,6 +35,70 @@ def test_forward_marginal_cap_floor_passes_ordinary_route_and_generation_gate(
     plan = SimpleNamespace(primitive_plan=SimpleNamespace(route=route.id))
     gate = evaluate_pre_generation_gate(None, plan, semantic_blueprint=blueprint)
     assert gate.decision == "proceed", gate.reason
+
+
+@pytest.mark.parametrize("instrument_class", ["cap", "floor"])
+@pytest.mark.parametrize(
+    "control",
+    [
+        "n_steps",
+        "mean_reversion",
+        "a",
+        "sigma",
+        "discount_curve",
+        "forward_curve",
+        "vol",
+        "is_payer",
+        "shift",
+        "sabr",
+    ],
+)
+@pytest.mark.parametrize("value", [None, 0, 1])
+def test_forward_marginal_profile_rejects_explicit_ignored_helper_controls(
+    instrument_class,
+    control,
+    value,
+):
+    blueprint = _blueprint(instrument_class, term_fields={control: value})
+    route = find_route_by_id("monte_carlo_paths")
+    failure = f"unsupported_forward_marginal_profile:ignored_control:{control}"
+    decision = evaluate_route_admissibility(route, semantic_blueprint=blueprint)
+    assert decision.ok is False
+    assert failure in decision.failures
+    plan = SimpleNamespace(primitive_plan=SimpleNamespace(route=route.id))
+    gate = evaluate_pre_generation_gate(None, plan, semantic_blueprint=blueprint)
+    assert gate.decision == "block"
+    assert failure in gate.route_admissibility_failures
+
+
+@pytest.mark.parametrize("instrument_class", ["cap", "floor"])
+def test_forward_marginal_profile_retains_exercised_sampling_controls(instrument_class):
+    blueprint = _blueprint(
+        instrument_class,
+        term_fields={"n_paths": 100000, "seed": 42, "model_time_day_count": "ACT/365"},
+    )
+    route = find_route_by_id("monte_carlo_paths")
+    decision = evaluate_route_admissibility(route, semantic_blueprint=blueprint)
+    assert decision.ok, decision.failures
+
+
+@pytest.mark.parametrize("instrument_class", ["cap", "floor"])
+@pytest.mark.parametrize("model_clock", ["ACT/360", "ACT/ACT ISDA", None, 0])
+def test_forward_marginal_profile_rejects_incompatible_model_clock(
+    instrument_class, model_clock,
+):
+    blueprint = _blueprint(
+        instrument_class, term_fields={"model_time_day_count": model_clock},
+    )
+    route = find_route_by_id("monte_carlo_paths")
+    failure = "unsupported_forward_marginal_profile:model_time_day_count"
+    decision = evaluate_route_admissibility(route, semantic_blueprint=blueprint)
+    assert decision.ok is False
+    assert failure in decision.failures
+    plan = SimpleNamespace(primitive_plan=SimpleNamespace(route=route.id))
+    gate = evaluate_pre_generation_gate(None, plan, semantic_blueprint=blueprint)
+    assert gate.decision == "block"
+    assert failure in gate.route_admissibility_failures
 
 
 @pytest.mark.parametrize(

@@ -1260,6 +1260,7 @@ def _rate_cap_floor_overrides(
         "frequency": _frequency(contract.get("payment_frequency")),
         "day_count": _day_count(contract.get("day_count")),
         "calendar_name": str(contract.get("calendar_name") or "weekend_only").strip().lower() or None,
+        "model_time_day_count": contract.get("model_time_day_count"),
         "business_day_adjustment": str(contract.get("business_day_adjustment") or "following").strip().lower() or None,
         "rate_index": rate_index or None,
         "instrument_class": (

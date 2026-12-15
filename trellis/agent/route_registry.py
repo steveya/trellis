@@ -1945,8 +1945,19 @@ def _forward_marginal_profile_failures(product, family_ir, calibration_step) -> 
 
     # Optional authored terms may narrow the helper, but may not contradict it.
     terms = getattr(product, "term_fields", {}) or {}
+    # The helper discards the path/curve compatibility arguments (a is the
+    # short-rate alias). Plain cap/floor MC also ignores collar direction and
+    # analytical smile controls. Explicit zero/None is still authored.
+    for term_name in (
+        "n_steps", "mean_reversion", "a", "sigma",
+        "discount_curve", "forward_curve", "vol",
+        "is_payer", "shift", "sabr",
+    ):
+        if term_name in terms:
+            failures.append(f"unsupported_forward_marginal_profile:ignored_control:{term_name}")
     for term_name, expected in (
         ("model", "black"), ("mc_distribution", process_family), ("sampling", "antithetic"),
+        ("model_time_day_count", "ACT/365"),
     ):
         if term_name in terms and terms[term_name] != expected:
             failures.append(f"unsupported_forward_marginal_profile:{term_name}")

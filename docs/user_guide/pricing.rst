@@ -783,6 +783,12 @@ does not establish short-rate path simulation or general cap-market
 calibration support. The manifest fails admission if its required terms
 or controls are missing or changed.
 
+For cap/floor Monte Carlo, ``model_time_day_count="ACT/365"`` asks Trellis
+to check the clock it uses for option times. The check leaves dates and rates
+unchanged. With time-only curves and an inferred schedule, the accrual
+convention must also be ACT/365 to pass. Omit this optional check to retain
+the existing inferred schedule behavior.
+
 They also now carry compiler-emitted lane obligations. In practice that means
 the build loop sees the computational lane first (analytical, lattice, Monte
 Carlo, PDE, and so on), the timeline and market bindings that lane requires,
