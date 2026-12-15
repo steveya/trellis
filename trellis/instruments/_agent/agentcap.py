@@ -71,6 +71,9 @@ Implementation target: analytical."""
     model: str | None = None
     shift: float | None = None
     sabr: dict[str, float] | None = None
+    n_paths: int = 20_000
+    seed: int = 42
+    model_time_day_count: str | None = None
 
 
 class AgentCapPayoff:

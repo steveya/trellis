@@ -35,6 +35,43 @@ def _market_state(rate: float = 0.05, vol: float = 0.20) -> MarketState:
     )
 
 
+@pytest.mark.parametrize("spec_type,side", [(AgentCapSpec, "call"), (AgentFloorSpec, "put")])
+def test_execution_backed_rate_options_keep_mc_controls(spec_type, side, monkeypatch):
+    from trellis.core.date_utils import build_payment_timeline
+    from trellis.instruments._agent._period_rate_option_static_leg import (
+        build_period_rate_option_execution_payoff,
+    )
+    from trellis.models import rate_cap_floor
+
+    spec = spec_type(
+        notional=1_000_000, strike=0.05, start_date=date(2025, 2, 15),
+        end_date=date(2026, 2, 15), n_paths=136, seed=0, model_time_day_count="ACT/365",
+    )
+    timeline = build_payment_timeline(
+        spec.start_date, spec.end_date, spec.frequency,
+        day_count=spec.day_count, time_origin=SETTLE,
+    )
+    seen = []
+    original = rate_cap_floor.price_rate_cap_floor_strip_monte_carlo
+
+    def observe(market, **kwargs):
+        seen.append(kwargs)
+        return original(market, **kwargs)
+
+    monkeypatch.setattr(rate_cap_floor, "price_rate_cap_floor_strip_monte_carlo", observe)
+
+    def price(terms):
+        return build_period_rate_option_execution_payoff(
+            terms, timeline, option_side=side, label="mc", method="monte_carlo",
+        ).evaluate(_market_state())
+
+    with pytest.raises(NotImplementedError, match="model_time_day_count"):
+        price(spec)
+    assert price(replace(spec, model_time_day_count=None)) > 0
+    assert seen[0]["model_time_day_count"] == "ACT/365"
+    assert [(call["n_paths"], call["seed"]) for call in seen] == [(136, 0)] * 2
+
+
 def test_agent_cap_matches_reference_cap_payoff_after_timeline_migration():
     spec = AgentCapSpec(
         notional=1_000_000,

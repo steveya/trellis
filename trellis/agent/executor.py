@@ -629,6 +629,9 @@ def _hydrate_spec_schema_defaults_from_semantics(
         if rate_index not in {None, ""}:
             overrides["rate_index"] = str(rate_index).strip()
     elif spec_name in {"AgentCapSpec", "AgentFloorSpec"}:
+        for name in ("n_paths", "seed"):
+            if term_fields.get(name) is not None:
+                overrides[name] = repr(term_fields[name])
         if term_fields.get("model_time_day_count") is not None:
             overrides["model_time_day_count"] = str(term_fields["model_time_day_count"])
     elif spec_name == "PeriodRateOptionStripSpec":

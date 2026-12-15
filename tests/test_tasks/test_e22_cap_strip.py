@@ -294,7 +294,7 @@ def test_generated_cap_floor_preserves_clock_assertion_through_execution(
         instrument_class=instrument_class,
         observation_schedule=("2025-02-15", "2025-05-15"),
         preferred_method="monte_carlo",
-        term_fields={"model_time_day_count": "ACT/365"},
+        term_fields={"model_time_day_count": "ACT/365", "n_paths": 136, "seed": 0},
     )
     schema = _hydrate_spec_schema_defaults_from_semantics(
         STATIC_SPECS[instrument_class], semantic_contract=contract,
@@ -320,6 +320,7 @@ def test_generated_cap_floor_preserves_clock_assertion_through_execution(
         start_date=date(2025, 2, 15), end_date=date(2026, 2, 15),
     )
     assert spec.model_time_day_count == "ACT/365"
+    assert (spec.n_paths, spec.seed) == (136, 0)
     market = MarketState(
         as_of=date(2024, 11, 15), settlement=date(2024, 11, 15),
         discount=YieldCurve.flat(0.05), vol_surface=FlatVol(0.20),

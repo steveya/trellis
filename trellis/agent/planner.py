@@ -113,6 +113,8 @@ STATIC_SPECS: dict[str, SpecSchema] = {
             FieldDef("shift", "float | None", "Shift for shifted-Black pricing", "None"),
             FieldDef("sabr", "dict[str, float] | None", "SABR parameter bundle", "None"),
             FieldDef("model_time_day_count", "str | None", "Optional Monte Carlo model-clock assertion", "None"),
+            FieldDef("n_paths", "int", "Monte Carlo samples per caplet", "20000"),
+            FieldDef("seed", "int", "Monte Carlo random seed", "42"),
         ],
     ),
     "floor": SpecSchema(
@@ -131,6 +133,8 @@ STATIC_SPECS: dict[str, SpecSchema] = {
             FieldDef("shift", "float | None", "Shift for shifted-Black pricing", "None"),
             FieldDef("sabr", "dict[str, float] | None", "SABR parameter bundle", "None"),
             FieldDef("model_time_day_count", "str | None", "Optional Monte Carlo model-clock assertion", "None"),
+            FieldDef("n_paths", "int", "Monte Carlo samples per caplet", "20000"),
+            FieldDef("seed", "int", "Monte Carlo random seed", "42"),
         ],
     ),
     "period_rate_option_strip": SpecSchema(

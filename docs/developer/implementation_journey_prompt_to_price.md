@@ -221,6 +221,11 @@ when an inferred timeline on time-only curves uses another clock. Explicit
 periods, date-aware curves and inferred ACT/365 schedules honor the assertion.
 Omission preserves the existing timeline.
 
+Both the direct helper and the static-leg execution adapter carry `n_paths`,
+`seed` and `model_time_day_count` from the hydrated spec. Static-leg execution
+passes these terms to the Monte Carlo kernel, including a seed of zero.
+Analytical pricing continues to use its own model and smile inputs.
+
 The exact validator accepts the authored source row and its canonical
 materialized market envelope. It rejects altered economics, controls or
 scenario values before build. The title is descriptive only, and the

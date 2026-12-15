@@ -789,6 +789,10 @@ unchanged. With time-only curves and an inferred schedule, the accrual
 convention must also be ACT/365 to pass. Omit this optional check to retain
 the existing inferred schedule behavior.
 
+Generated cap, floor and strip Monte Carlo specs default to 20,000 samples
+per caplet and seed 42. You can set ``n_paths`` and ``seed`` explicitly.
+The E22 proof specifies 100,000 samples per caplet.
+
 They also now carry compiler-emitted lane obligations. In practice that means
 the build loop sees the computational lane first (analytical, lattice, Monte
 Carlo, PDE, and so on), the timeline and market bindings that lane requires,
