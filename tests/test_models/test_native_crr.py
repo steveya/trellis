@@ -193,9 +193,17 @@ def test_agent_respects_custom_calibration_and_missing_backend(backend, monkeypa
             result.lattice.set_discount(0, 0, 0.)
             return result
 
+    c = contract()
+    existing = algebra.build_lattice(
+        algebra.BINOMIAL_1F_TOPOLOGY, algebra.LOG_SPOT_MESH, "crr",
+        spot=100., rate=.05, sigma=.2, maturity=1., n_steps=13, scalar_contract=c,
+    )
+    reference = algebra.value_on_lattice(build(13), c, observation_steps=(0, 5))
     with monkeypatch.context() as patch:
         patch.setitem(algebra.CALIBRATION_STRATEGIES, "none", ZeroRoot())
         assert _adapter(13).evaluate(MARKET) == 0.
+        assert algebra.price_on_lattice(existing, c) == pytest.approx(reference.root_value, abs=1e-11)
+        assert algebra.value_on_lattice(existing, c, observation_steps=(0, 5)) == reference
     monkeypatch.setattr(_native, "crr", None)
     assert _adapter(13).evaluate(MARKET) == pytest.approx(
         2.5 * algebra.price_on_lattice(build(13), contract()), abs=1e-11)

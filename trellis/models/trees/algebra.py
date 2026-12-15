@@ -839,8 +839,10 @@ class _ScalarCRR:
         return None
 
     def materialize(self):
-        return build_lattice(
-            BINOMIAL_1F_TOPOLOGY, LOG_SPOT_MESH, _STANDARD_CRR,
+        # Only the built-in strategy can create this record. Later registry
+        # replacements apply to new builds, never to this existing lattice.
+        return _calibrate_lattice(
+            _STANDARD_ANALYTICAL, BINOMIAL_1F_TOPOLOGY, LOG_SPOT_MESH, _STANDARD_CRR, None,
             spot=self.spot, rate=self.rate, sigma=self.sigma, maturity=self.maturity,
             n_steps=self.n_steps, dividend_yield=self.dividend_yield,
         )
@@ -901,6 +903,10 @@ def build_lattice(
             dividend_yield=float(params.get("dividend_yield", 0.0)),
         )
 
+    return _calibrate_lattice(strategy, topology, mesh, model, calibration_target, **params)
+
+
+def _calibrate_lattice(strategy, topology, mesh, model, calibration_target, /, **params):
     result = strategy.calibrate(topology, mesh, model, calibration_target, **params)
     _attach_lattice_metadata(
         result.lattice,
