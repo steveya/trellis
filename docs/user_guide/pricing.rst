@@ -791,6 +791,8 @@ the existing inferred schedule behavior.
 
 Generated cap, floor and strip Monte Carlo specs default to 20,000 samples
 per caplet and seed 42. You can set ``n_paths`` and ``seed`` explicitly.
+Use a positive integer sample count and an integer seed from 0 through
+4,294,967,295 inclusive. Boolean and fractional values are rejected.
 The E22 proof specifies 100,000 samples per caplet.
 
 They also now carry compiler-emitted lane obligations. In practice that means

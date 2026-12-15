@@ -225,6 +225,10 @@ Both the direct helper and the static-leg execution adapter carry `n_paths`,
 `seed` and `model_time_day_count` from the hydrated spec. Static-leg execution
 passes these terms to the Monte Carlo kernel, including a seed of zero.
 Analytical pricing continues to use its own model and smile inputs.
+Route admission, benchmark hydration and the Monte Carlo helper check
+sample counts and seeds before integer conversion or sampling. Counts must
+be positive integers and seeds must fit an unsigned 32-bit integer. Direct
+helper calls may still omit the seed to use the existing fallback.
 
 The exact validator accepts the authored source row and its canonical
 materialized market envelope. It rejects altered economics, controls or

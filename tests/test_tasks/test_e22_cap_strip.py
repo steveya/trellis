@@ -330,6 +330,19 @@ def test_generated_cap_floor_preserves_clock_assertion_through_execution(
     # The optional generated field leaves existing unasserted requests unchanged.
     unasserted_spec = replace(spec, model_time_day_count=None)
     assert namespace[schema.class_name](unasserted_spec).evaluate(market) > 0.0
+    for key, value in (("n_paths", 0), ("seed", 2**32)):
+        with pytest.raises(ValueError, match=key):
+            namespace[schema.class_name](replace(unasserted_spec, **{key: value})).evaluate(market)
+
+
+@pytest.mark.parametrize("key,value", [("n_paths", 1.5), ("seed", False)])
+def test_cap_strip_benchmark_rejects_lossy_integer_conversion(key, value):
+    from trellis.agent.benchmark_contracts import benchmark_spec_overrides
+
+    task = deepcopy(_task())
+    task["benchmark_contract"][key] = value
+    with pytest.raises(ValueError, match=key):
+        benchmark_spec_overrides(task)
 
 
 def test_e22_authored_black_caplets_match_seeded_forward_marginals():

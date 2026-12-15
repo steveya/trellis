@@ -82,6 +82,19 @@ def test_forward_marginal_profile_retains_exercised_sampling_controls(instrument
     assert decision.ok, decision.failures
 
 
+@pytest.mark.parametrize("key,value", [
+    ("n_paths", 0), ("n_paths", -1), ("n_paths", False), ("n_paths", 1.5),
+    ("seed", True), ("seed", -1), ("seed", 2**32), ("seed", 0.5),
+])
+def test_invalid_sampling_controls_block_ordinary_admission(key, value):
+    decision = evaluate_route_admissibility(
+        find_route_by_id("monte_carlo_paths"),
+        semantic_blueprint=_blueprint(term_fields={key: value}),
+    )
+    assert not decision.ok
+    assert any(key in reason for reason in decision.failures)
+
+
 @pytest.mark.parametrize("instrument_class", ["cap", "floor"])
 @pytest.mark.parametrize("model_clock", ["ACT/360", "ACT/ACT ISDA", None, 0])
 def test_forward_marginal_profile_rejects_incompatible_model_clock(

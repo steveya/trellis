@@ -1944,7 +1944,15 @@ def _forward_marginal_profile_failures(product, family_ir, calibration_step) -> 
         failures.append("unsupported_forward_marginal_profile:cap_floor_strip_helper")
 
     # Optional authored terms may narrow the helper, but may not contradict it.
+    from trellis.models.rate_cap_floor import _validate_strip_sampling_control
+
     terms = getattr(product, "term_fields", {}) or {}
+    for name in ("n_paths", "seed"):
+        if name in terms:
+            try:
+                _validate_strip_sampling_control(name, terms[name])
+            except ValueError:
+                failures.append(f"unsupported_forward_marginal_profile:{name}")
     # The helper discards the path/curve compatibility arguments (a is the
     # short-rate alias). Plain cap/floor MC also ignores collar direction and
     # analytical smile controls. Explicit zero/None is still authored.

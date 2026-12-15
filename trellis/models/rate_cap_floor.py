@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
+from numbers import Integral
 from typing import Literal
 
 from trellis.conventions.calendar import BusinessDayAdjustment, Calendar, WEEKEND_ONLY
@@ -527,6 +528,16 @@ def price_rate_cap_floor_strip_analytical(
     return float(pv)
 
 
+def _validate_strip_sampling_control(name: str, value: object) -> None:
+    """Validate authored controls before integer conversion or random draws."""
+    if isinstance(value, bool) or not isinstance(value, Integral):
+        raise ValueError(f"Cap/floor Monte Carlo {name} must be an integer")
+    if name == "n_paths" and value <= 0:
+        raise ValueError("Cap/floor Monte Carlo n_paths must be positive")
+    if name == "seed" and not 0 <= value < 2**32:
+        raise ValueError("Cap/floor Monte Carlo seed must be in [0, 2**32)")
+
+
 def price_rate_cap_floor_strip_monte_carlo(
     market_state: MarketState,
     spec: CapFloorSpec | None = None,
@@ -568,6 +579,9 @@ def price_rate_cap_floor_strip_monte_carlo(
     assertion if present; otherwise the existing clock is left unasserted.
     """
     del n_steps, mean_reversion, sigma, discount_curve, forward_curve, vol
+    _validate_strip_sampling_control("n_paths", n_paths)
+    if seed is not None:
+        _validate_strip_sampling_control("seed", seed)
     if model_time_day_count is None:
         model_time_day_count = getattr(spec, "model_time_day_count", None)
     _reject_callable_strip_terms(

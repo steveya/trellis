@@ -66,6 +66,23 @@ def _cap_spec(**overrides):
     return CapFloorSpec(**defaults)
 
 
+@pytest.mark.parametrize("key,value", [
+    ("n_paths", 0), ("n_paths", -1), ("n_paths", True), ("n_paths", 1.5),
+    ("n_paths", None), ("seed", -1), ("seed", 2**32), ("seed", 2.5),
+    ("seed", False), ("seed", "42"),
+])
+def test_invalid_sampling_controls_fail_before_resolving_terms(key, value):
+    with pytest.raises(ValueError, match=key):
+        price_rate_cap_floor_strip_monte_carlo(None, _cap_spec(), **{key: value})
+
+
+def test_sampling_control_boundaries_are_executable():
+    for seed in (None, 0, 2**32 - 1):
+        assert price_rate_cap_floor_strip_monte_carlo(
+            _market_state(), _cap_spec(), n_paths=1, seed=seed,
+        ) >= 0
+
+
 def test_rate_cap_floor_strip_monte_carlo_tracks_analytical_reference():
     market_state = _market_state(rate=0.05, vol=0.20)
     spec = _cap_spec()

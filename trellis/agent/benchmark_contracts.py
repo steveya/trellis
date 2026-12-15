@@ -1246,6 +1246,11 @@ def _rate_cap_floor_overrides(
     *,
     scenario_contract: MarketScenarioContract | None,
 ) -> dict[str, Any]:
+    from trellis.models.rate_cap_floor import _validate_strip_sampling_control
+
+    for name in ("n_paths", "seed"):
+        if contract.get(name) is not None:
+            _validate_strip_sampling_control(name, contract[name])
     start_date = _parse_date(contract.get("start_date"))
     collar_direction = str(contract.get("collar_direction") or "").strip().lower()
     product = str(contract.get("product") or "").strip().lower()
