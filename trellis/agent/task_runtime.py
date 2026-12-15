@@ -1542,7 +1542,7 @@ def _proof_legacy_semantic_contract(task: dict, description: str):
             option_type="put",
         )
 
-    if task_id in {"T02", "T17"}:
+    if task_id in {"T02", "T17", "T89"}:
         from trellis.agent.semantic_contracts import make_callable_bond_contract
 
         contract = task.get("benchmark_contract")
@@ -2393,8 +2393,36 @@ def run_task(
     llm_cassette_metadata: Mapping[str, Any] | None = None,
 ) -> dict:
     """Execute one task with separate artifact-freshness and source-origin policy."""
-    assert_executable_task_disposition([task])
-    if str(task.get("task_kind") or "").strip() == "fpml_conformance":
+    is_t89_duration_proof = str(task.get("id") or "").strip() == "T89"
+    task_admission_error = None
+    supplied_provenance = None
+    if is_t89_duration_proof:
+        from trellis.agent.task_manifest_validation import (
+            TaskManifestValidationError,
+            assert_executable_task_selection,
+        )
+
+        # Use the same reserved identity for admission and semantic routing.
+        # Keep the caller's labels available for audit without mutating its task.
+        identity = {
+            "id": "T89", "task_corpus": "proof_legacy",
+            "task_definition_manifest": "TASKS_PROOF_LEGACY.yaml",
+        }
+        if any(task.get(key) != value for key, value in identity.items()):
+            supplied_provenance = {key: task.get(key) for key in identity}
+        task = {**task, **identity}
+        try:
+            assert_executable_task_selection([task])
+        except TaskManifestValidationError as exc:
+            # Preserve the normal result/persistence path without attempting
+            # semantic setup on the rejected contract.
+            task_admission_error = exc
+    else:
+        assert_executable_task_disposition([task])
+    if (
+        str(task.get("task_kind") or "").strip() == "fpml_conformance"
+        and not is_t89_duration_proof
+    ):
         from trellis.agent.fpml_conformance import run_fpml_conformance_task
 
         market_state, _market_context = build_market_state_for_task(task, market_state)
@@ -2422,25 +2450,38 @@ def run_task(
     recovery_mode_value = normalize_recovery_mode(recovery_mode)
     generation_policy_value = normalize_generation_policy(generation_policy)
     task_id = task["id"]
-    description = _effective_task_description(task)
-    instrument_identity = task_to_instrument_identity(task)
-    instrument_type = instrument_identity.instrument_type
-    semantic_contract = task_to_semantic_contract(task)
-    semantic_instrument_type = _semantic_contract_instrument_type(semantic_contract)
-    if semantic_instrument_type is not None and (
-        instrument_type is None
-        or instrument_identity.source
-        in {"task.title_or_description", "task.title_description_or_targets"}
-    ):
-        instrument_type = semantic_instrument_type
+    if task_admission_error is not None:
+        task_title = task.get("title", "")
+        description = ""
         instrument_identity = InstrumentIdentityResolution(
-            instrument_type=instrument_type,
-            source="semantic_contract.product.instrument_class",
+            instrument_type=None, source="task_contract_rejected",
         )
-    construct_methods = _task_construct_methods(task)
-    comparison_targets = _task_comparison_targets(task, construct_methods)
+        instrument_type = None
+        semantic_contract = None
+        construct_methods = []
+        comparison_targets = []
+        computational_problem_report = None
+    else:
+        task_title = task["title"]
+        description = _effective_task_description(task)
+        instrument_identity = task_to_instrument_identity(task)
+        instrument_type = instrument_identity.instrument_type
+        semantic_contract = task_to_semantic_contract(task)
+        semantic_instrument_type = _semantic_contract_instrument_type(semantic_contract)
+        if semantic_instrument_type is not None and (
+            instrument_type is None
+            or instrument_identity.source
+            in {"task.title_or_description", "task.title_description_or_targets"}
+        ):
+            instrument_type = semantic_instrument_type
+            instrument_identity = InstrumentIdentityResolution(
+                instrument_type=instrument_type,
+                source="semantic_contract.product.instrument_class",
+            )
+        construct_methods = _task_construct_methods(task)
+        comparison_targets = _task_comparison_targets(task, construct_methods)
+        computational_problem_report = classify_stochastic_vol_task(task)
     comparison_task = len(comparison_targets) > 1
-    computational_problem_report = classify_stochastic_vol_task(task)
     computational_problem_payload = (
         computational_problem_report.to_payload()
         if computational_problem_report is not None
@@ -2472,7 +2513,7 @@ def run_task(
     ).to_payload()
 
     print(f"\n{'=' * 60}")
-    print(f"  {task_id}: {task['title']}")
+    print(f"  {task_id}: {task_title}")
     print(f"  instrument_type={instrument_type}")
     if construct_methods:
         print(f"  construct_methods={construct_methods}")
@@ -2493,7 +2534,7 @@ def run_task(
     t0 = timer()
     result_data = {
         "task_id": task_id,
-        "title": task["title"],
+        "title": task_title,
         "instrument_type": instrument_type,
         "instrument_identity_source": instrument_identity.source,
         "start_time": now_fn().isoformat(),
@@ -2524,12 +2565,18 @@ def run_task(
         "post_build_learning_policy": post_build_learning_policy,
         "recovery_attempts": [],
     }
+    if supplied_provenance is not None:
+        result_data["supplied_task_provenance"] = supplied_provenance
     if computational_problem_payload is not None:
         result_data["computational_problem"] = computational_problem_payload
     if llm_cassette_payload is not None:
         result_data["llm_cassette"] = llm_cassette_payload
+    if task_admission_error is not None:
+        result_data["attempts"] = 0
 
     try:
+        if task_admission_error is not None:
+            raise task_admission_error
         expected_honest_block = _expected_honest_block_for_task(task)
         if expected_honest_block is not None:
             raise ExpectedTaskHonestBlock(expected_honest_block)
@@ -2687,6 +2734,11 @@ def run_task(
                 for payload in method_results.values()
                 for gap in payload["knowledge_gaps"]
             })
+            if is_t89_duration_proof and price_fn is None:
+                from functools import partial
+                from trellis.agent.task_analytics import price_callable_duration_anchor
+
+                price_fn = partial(price_callable_duration_anchor, fixture=task["benchmark_contract"])
             cross_validation = _cross_validate_comparison_task(
                 comparison_targets,
                 live_results,
@@ -5132,6 +5184,8 @@ def _cross_validate_comparison_task(
     priced: dict[str, float] = {}
     outputs: dict[str, dict[str, float]] = {}
     output_errors: dict[str, str] = {}
+    output_metadata: dict[str, dict[str, Any]] = {}
+    analytics_contract = configured_targets.get("analytics_contract")
     output_tolerances = {
         str(name): float(tolerance)
         for name, tolerance in dict(
@@ -5230,7 +5284,7 @@ def _cross_validate_comparison_task(
                 continue
             try:
                 target_outputs: dict[str, float] = {}
-                if output_tolerances:
+                if output_tolerances and analytics_contract is None:
                     benchmark_outputs_fn = getattr(payoff, "benchmark_outputs", None)
                     if callable(benchmark_outputs_fn):
                         try:
@@ -5243,7 +5297,32 @@ def _cross_validate_comparison_task(
                                 }
                         except Exception as exc:
                             output_errors[target.target_id] = str(exc)
-                if "price" not in target_outputs:
+                if analytics_contract is not None:
+                    from trellis.agent.task_analytics import (
+                        evaluate_comparison_analytics,
+                        validated_callable_anchor_price,
+                        validated_comparison_analytics_values,
+                    )
+
+                    anchor = price_fn(payoff, market_state)
+                    target_outputs["price"] = validated_callable_anchor_price(anchor)
+                    output_metadata[target.target_id] = {"price": dict(anchor.metadata)}
+                    try:
+                        analytics_payload = evaluate_comparison_analytics(
+                            payoff, market_state, target_id=target.target_id,
+                            contract=analytics_contract,
+                            anchor_price=anchor,
+                        )
+                        values, metadata = validated_comparison_analytics_values(
+                            analytics_payload, target_id=target.target_id,
+                            contract=analytics_contract,
+                            anchor_price=anchor,
+                        )
+                        target_outputs.update(values)
+                        output_metadata[target.target_id].update(metadata)
+                    except Exception as exc:
+                        output_errors[target.target_id] = str(exc)
+                elif "price" not in target_outputs:
                     target_outputs["price"] = float(price_fn(payoff, market_state))
                 priced[target.target_id] = float(target_outputs["price"])
                 outputs[target.target_id] = target_outputs
@@ -5348,7 +5427,10 @@ def _cross_validate_comparison_task(
                     / denominator
                     * 100.0
                 )
-                output_deviations[target_id] = round(deviation_pct, 4)
+                output_deviations[target_id] = (
+                    deviation_pct if analytics_contract is not None
+                    else round(deviation_pct, 4)
+                )
                 if abs(values[target_id] - output_reference_value) <= tolerance_amount:
                     output_passed_targets.append(target_id)
                 else:
@@ -5371,6 +5453,11 @@ def _cross_validate_comparison_task(
             "failed_targets": output_failed_targets,
             "missing_targets": missing_targets,
         }
+        if analytics_contract is not None:
+            output_validation[output_name].update({
+                "output_unit": analytics_contract["output_unit"],
+                "tolerance_unit": analytics_contract["tolerance_unit"],
+            })
 
     output_validation_failed = any(
         report["status"] != "passed" for report in output_validation.values()
@@ -5407,6 +5494,12 @@ def _cross_validate_comparison_task(
                 "value": report["values"].get(target_id),
                 "deviation_pct": report["deviations_pct"].get(target_id),
             }
+            if analytics_contract is not None:
+                output_acceptance[output_name].update({
+                    "output_unit": report["output_unit"],
+                    "tolerance_unit": report["tolerance_unit"],
+                    "metadata": output_metadata.get(target_id, {}).get(output_name),
+                })
         output_statuses = {
             report["status"] for report in output_acceptance.values()
         }
@@ -5473,6 +5566,7 @@ def _cross_validate_comparison_task(
         "prices": priced,
         "outputs": outputs,
         "output_errors": output_errors,
+        "output_metadata": output_metadata,
         "output_validation": output_validation,
         "price_errors": price_errors,
         "artifact_coherence": artifact_coherence,

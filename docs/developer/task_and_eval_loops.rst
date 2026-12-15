@@ -866,7 +866,7 @@ payoff, schedule, strike/coupon terms, or settlement rule. Those bridge
 decisions are task-runner contracts, not general natural-language parser
 behavior.
 
-Legacy ``T02`` and ``T17`` are executable only through the named
+Legacy ``T02``, ``T17``, and ``T89`` are executable only through the named
 ``usd_fixed_coupon_callable_bond_5pct_2025_2035_v1`` proof fixture and
 ``usd_callable_fixed_5pct_proof`` market scenario. Manifest loading hydrates
 the complete economic contract before provenance is recorded; the fixture
@@ -877,6 +877,39 @@ the full callable-bond spec, carries the exact tree/PDE controls into generated
 targets, and records per-target acceptance. The product-specific validator
 rejects altered fields, missing units, changed references, or relaxed controls
 as ``legacy.callable_bond_invalid_contract``.
+
+``T89`` retains holder-PV price reporting in USD and declares its required
+``effective_duration`` output separately in ``cross_validate.analytics_contract``.
+The two pricing targets explicitly share the same Hull-White execution identity;
+their analytics are ``OASDuration(None, 25bp)`` and ``Duration(25bp)``, not different
+pricing models. The internal task-analytics bridge executes those public
+measures over the bound payoff and validates finite non-boolean values, years,
+successful status, the current-price denominator, the 25 bp shock and resolved
+finite-difference provenance before extracting scalars. Per-output units and
+provenance survive in ``output_metadata`` and target ``output_acceptance``.
+The bridge checks the producer's execution metadata before adding the task's
+denominator definition, risk coordinate and reference role. The OAS lane
+requires its own measure identity, a numeric zero spread and a null market
+price. Returning a bare number or the reference measure's output fails even
+when the duration agrees. The report reader repeats these checks.
+The built-in T89 price adapter evaluates the bound payoff and reports the
+finite positive scalar under the admitted fixture's USD holder-PV terms.
+It preserves and validates any metadata already attached to that price.
+An injected ``price_fn`` must supply its own evidence. The runtime passes
+the tagged anchor to both the measure and report validators, then records
+its evidence under ``output_metadata[target]["price"]``.
+Existing ``output_tolerances_pct`` performs the relative-duration comparison.
+Missing, failed, non-finite, misunitized, or mismatched duration fails the task
+even when both holder prices agree; no external oracle is claimed.
+Direct ``run_task`` calls recognize the reserved, whitespace-normalized ``T89``
+ID independently of mutable corpus/manifest labels and validate its exact
+contract before deriving descriptions, semantics or comparison targets.
+The runner uses the same normalized proof identity for validation, routing
+and persistence. If the supplied ID, corpus or manifest differs, the result
+retains the original labels under ``supplied_task_provenance``.
+Malformed requests produce a persisted failure with zero attempts before
+market construction. Contradictory task kinds cannot redirect T89 through
+the early FpML dispatcher. Ordinary FpML requests retain their existing behavior.
 
 ``T09`` follows the same fail-closed boundary for a different reason. Its title
 requests a step-up issuer-callable bond but the retained row does not author

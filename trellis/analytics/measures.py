@@ -207,6 +207,16 @@ def _scalar_risk_output(value, *, metadata: dict[str, Any]) -> ScalarRiskMeasure
     return ScalarRiskMeasureOutput(value, metadata=metadata)
 
 
+def _duration_risk_output(
+    value, *, measure: str, metadata: dict[str, Any], status: str = "passed",
+) -> ScalarRiskMeasureOutput:
+    """Attach producer-owned identity and units without changing scalar arithmetic."""
+    return _scalar_risk_output(value, metadata={
+        **metadata, "measure": measure, "unit": "years", "output_unit": "years",
+        "status": status if np.isfinite(value) else "failed",
+    })
+
+
 def _autodiff_rate_bundle(
     payoff,
     ms: MarketState,
@@ -379,22 +389,23 @@ class Duration:
         """Compute modified duration with autodiff when available."""
         bundle = _cached_rate_bundle(payoff, ms, ctx)
         if bundle is not None:
+            if bundle.get("price") == 0:
+                return _duration_risk_output(
+                    0.0, measure="Duration", metadata={"anchor_price": 0.0},
+                    status="undefined_zero_anchor",
+                )
             metadata = dict(bundle.get("metadata", {}))
             metadata["reporting_bump_bps"] = float(self.bump_bps)
-            return _scalar_risk_output(bundle["duration"], metadata=metadata)
+            metadata["derivative_method"] = "autodiff"
+            return _duration_risk_output(bundle["duration"], measure="Duration", metadata=metadata)
 
         if "base_price" not in ctx:
             ctx["base_price"] = payoff.evaluate(ms)
         base = ctx["base_price"]
         if base == 0:
-            return _scalar_risk_output(
-                0.0,
-                metadata=_rate_measure_metadata(
-                    ms,
-                    resolved_derivative_method="parallel_curve_bump",
-                    bump_bps=float(self.bump_bps),
-                    fallback_reason=_cached_rate_bundle_fallback_reason(ctx, ms),
-                ),
+            return _duration_risk_output(
+                0.0, measure="Duration", metadata={"anchor_price": float(base)},
+                status="undefined_zero_anchor",
             )
 
         key = f"_bump_{self.bump_bps}bp"
@@ -403,14 +414,15 @@ class Duration:
         v_up, v_down = ctx[key]
 
         dy = self.bump_bps / 10_000  # convert bps to decimal
-        return _scalar_risk_output(
+        return _duration_risk_output(
             -(v_up - v_down) / (2 * dy * base),
-            metadata=_rate_measure_metadata(
+            measure="Duration",
+            metadata={**_rate_measure_metadata(
                 ms,
                 resolved_derivative_method="parallel_curve_bump",
                 bump_bps=float(self.bump_bps),
                 fallback_reason=_cached_rate_bundle_fallback_reason(ctx, ms),
-            ),
+            ), "derivative_method": "finite_difference", "anchor_price": float(base)},
         )
 
 
@@ -766,7 +778,11 @@ class OASDuration:
         base_price = _base_price(payoff, ms, ctx)
         target_price = float(self.market_price) if self.market_price is not None else base_price
         if target_price == 0.0:
-            return 0.0
+            return _duration_risk_output(
+                0.0, measure="OASDuration",
+                metadata={"market_price": self.market_price, "anchor_price": target_price},
+                status="undefined_zero_anchor",
+            )
 
         oas_bps = 0.0
         if self.market_price is not None:
@@ -783,7 +799,15 @@ class OASDuration:
         v_up = float(payoff.evaluate(ms_up))
         v_down = float(payoff.evaluate(ms_down))
         dy = float(self.bump_bps) / 10_000.0
-        return -(v_up - v_down) / (2.0 * dy * target_price)
+        return _duration_risk_output(
+            -(v_up - v_down) / (2.0 * dy * target_price),
+            measure="OASDuration",
+            metadata={**_rate_measure_metadata(
+                ms, resolved_derivative_method="parallel_curve_bump",
+                bump_bps=float(self.bump_bps),
+            ), "derivative_method": "finite_difference", "anchor_price": target_price,
+                "market_price": self.market_price, "constant_oas_bps": oas_bps},
+        )
 
 
 @dataclass(frozen=True)
