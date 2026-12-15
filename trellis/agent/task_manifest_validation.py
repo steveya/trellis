@@ -1667,21 +1667,8 @@ def _validate_legacy_task(
     return issues
 
 
-def _validate_legacy_swaption_comparison_contract(
-    manifest_name: str,
-    task: Mapping[str, Any],
-    path: str,
-    *,
-    root: Path | None = None,
-) -> list[TaskManifestIssue]:
-    """Keep T73 on its exact authored European swaption proof contract."""
-    contract = task.get("benchmark_contract")
-    cross_validate = task.get("cross_validate")
-    contract = contract if isinstance(contract, Mapping) else {}
-    cross_validate = cross_validate if isinstance(cross_validate, Mapping) else {}
-    targets = cross_validate.get("target_contracts")
-    targets = targets if isinstance(targets, Mapping) else {}
-
+def matches_t73_swaption_contract(contract: Mapping[str, Any]) -> bool:
+    """Check the exact exercise-value terms before projecting any fields."""
     expected_contract = {
         "product": "swaption",
         "style": "european",
@@ -1717,6 +1704,26 @@ def _validate_legacy_swaption_comparison_contract(
         "output_currency": "USD",
         "tolerance_unit": "percent_of_reference_price",
     }
+    return set(contract) == set(expected_contract) and _manifest_value_matches(
+        contract, expected_contract
+    )
+
+
+def _validate_legacy_swaption_comparison_contract(
+    manifest_name: str,
+    task: Mapping[str, Any],
+    path: str,
+    *,
+    root: Path | None = None,
+) -> list[TaskManifestIssue]:
+    """Keep T73 on its exact authored European swaption proof contract."""
+    contract = task.get("benchmark_contract")
+    cross_validate = task.get("cross_validate")
+    contract = contract if isinstance(contract, Mapping) else {}
+    cross_validate = cross_validate if isinstance(cross_validate, Mapping) else {}
+    targets = cross_validate.get("target_contracts")
+    targets = targets if isinstance(targets, Mapping) else {}
+
     common_target = {
         "payoff_family": "swaption",
         "exercise_style": "european",
@@ -1885,8 +1892,7 @@ def _validate_legacy_swaption_comparison_contract(
             ),
             scenario_valid,
             canonical_market_matches,
-            set(contract) == set(expected_contract),
-            _manifest_value_matches(contract, expected_contract),
+            matches_t73_swaption_contract(contract),
             set(cross_validate) == set(expected_cross_validate),
             set(targets) == set(expected_targets),
             _manifest_value_matches(cross_validate, expected_cross_validate),

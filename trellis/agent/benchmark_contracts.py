@@ -198,6 +198,11 @@ def benchmark_contract(task: Mapping[str, Any]) -> dict[str, Any]:
 def _spec_override_contract(task: Mapping[str, Any]) -> dict[str, Any]:
     """Return the declared contract payload used for runtime spec overrides."""
     contract = benchmark_contract(task)
+    if str(task.get("id") or "").strip() == "T73":
+        from trellis.agent.task_manifest_validation import matches_t73_swaption_contract
+
+        if not matches_t73_swaption_contract(contract):
+            raise ValueError("T73 requires the exact authored swaption exercise-value contract")
     if contract:
         return contract
     raw = task.get("extension_contract")

@@ -3393,6 +3393,18 @@ _SWAPTION_EXERCISE_VALUE_CONVENTION = "positive_payer_underlying_swap_npv"
 _SWAPTION_EXERCISE_VALUE_TRANSITIONS = (
     "price_swaption_at_exercise", "value_at_exercise"
 )
+_SWAPTION_EXERCISE_VALUE_TERMS = frozenset({
+    "exercise_value_convention", "payer_receiver", "is_payer",
+    "currency", "notional", "fixed_coupon", "fixed_coupon_unit",
+    "settle_date", "swap_start", "swap_end", "swap_frequency",
+    "fixed_leg_day_count", "floating_frequency", "float_leg_day_count",
+    "model_time_day_count", "rate_index", "discount_curve_name",
+    "forecast_curve_name", "black_vol_surface_id", "comparison_model_name",
+    "comparison_model_parameter_set", "comparison_mean_reversion",
+    "comparison_sigma", "comparison_sigma_unit", "comparison_quote_family",
+    "comparison_quote_convention", "comparison_quote_subject",
+    "valuation_measure", "output_unit", "output_currency", "tolerance_unit",
+})
 
 
 def _swaption_exercise_value_term_errors(
@@ -3416,13 +3428,17 @@ def _swaption_exercise_value_term_errors(
         "is_payer" in term_fields and term_fields["is_payer"] is not True
     ):
         errors.append("Swaption exercise-value mode requires explicit payer direction.")
-    settlement_fields = sorted(
-        str(key) for key in term_fields if "settlement" in str(key).lower()
+    # Only the bounded scalar vocabulary is meaningful here. A substring
+    # check would allow aliases such as cash_settled and nested declarations.
+    unsupported = sorted(
+        str(key) for key, value in term_fields.items()
+        if key not in _SWAPTION_EXERCISE_VALUE_TERMS
+        or not isinstance(value, (str, int, float))
     )
-    if settlement_fields:
+    if unsupported:
         errors.append(
-            "Swaption exercise-value mode cannot declare contractual settlement fields: "
-            + ", ".join(settlement_fields)
+            "Swaption exercise-value mode requires supported scalar fields. Invalid fields: "
+            + ", ".join(unsupported)
             + "."
         )
     return tuple(errors)

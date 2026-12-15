@@ -75,6 +75,23 @@ def test_t73_rejects_contractual_settlement_declarations(field, value):
         assert_executable_task_selection([task])
 
 
+@pytest.mark.parametrize("field,value", [
+    ("settlement_type", "cash"),
+    ("physical_delivery", False),
+    ("cash_settled", None),
+    ("details", {"settlement_type": "physical"}),
+])
+def test_t73_direct_projections_reject_undeclared_terms(field, value):
+    from trellis.agent.benchmark_contracts import benchmark_request_description
+    from trellis.agent.task_runtime import benchmark_spec_overrides, task_to_semantic_contract
+
+    task = _authored_t73_task()
+    task["benchmark_contract"][field] = value
+    for project in (benchmark_request_description, benchmark_spec_overrides, task_to_semantic_contract):
+        with pytest.raises(ValueError, match="swaption|exercise.value"):
+            project(task)
+
+
 @pytest.mark.parametrize("field", ("seed", "simulation_seed"))
 def test_t73_rejects_task_level_seed_aliases(field):
     from trellis.agent.task_manifest_validation import (

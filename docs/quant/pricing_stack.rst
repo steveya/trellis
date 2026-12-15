@@ -1038,6 +1038,10 @@ controls. Its Black76 target is the Black implied-vol normalization of the
 Hull-White tree price, not an independent model oracle; the seeded Monte Carlo
 target is accepted only under its separately authored sampling tolerance.
 The semantic contract records a valuation-only exercise-value obligation.
+T73 checks its exact benchmark terms before rendering the request or building
+spec overrides. The exercise-value contract accepts only its declared scalar
+terms. It rejects extra fields and nested settlement instructions. Here
+``settle_date`` supplies the valuation date.
 No contractual cash/physical settlement convention or delivery lifecycle is
 modeled; in particular, this does not establish par-yield cash-annuity pricing.
 

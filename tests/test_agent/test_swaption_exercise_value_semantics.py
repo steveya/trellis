@@ -279,6 +279,23 @@ def test_exercise_value_validator_rejects_mutated_semantics(mutation):
     assert not report.ok
 
 
+@pytest.mark.parametrize("field,value", [
+    ("cash_settled", True),
+    ("physical_delivery", True),
+    ("settle_date_rule", "cash_settle_at_exercise"),
+    ("details", {"settlement_type": "physical"}),
+    ("currency", {"settlement_type": "cash"}),
+])
+def test_exercise_value_rejects_undeclared_or_structured_terms(field, value):
+    contract = _contract()
+    product = contract.product
+    terms = {**product.term_fields, field: value}
+    with pytest.raises(ValueError, match="exercise.value"):
+        _contract(term_fields=terms)
+    mutated = replace(contract, product=replace(product, term_fields=terms))
+    assert not validate_semantic_contract(mutated).ok
+
+
 @pytest.mark.legacy_compat
 def test_ordinary_swaption_factory_retains_legacy_cash_semantics():
     contract = make_rate_style_swaption_contract(
