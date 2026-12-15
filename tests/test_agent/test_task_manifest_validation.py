@@ -275,6 +275,28 @@ def test_duplicate_task_ids_are_rejected_across_manifests(tmp_path):
     }
 
 
+@pytest.mark.parametrize("field,value", [
+    ("float_frequency", "quaterly"), ("float_day_count", None),
+    ("model_time_day_count", []), ("fixed_frequency", ""), ("fixed_day_count", "ACT/000"),
+])
+def test_financepy_swaption_conventions_fail_at_admission(tmp_path, field, value):
+    from trellis.agent.task_manifest_validation import audit_task_manifests
+
+    manifest = "TASKS_BENCHMARK_FINANCEPY.yaml"
+    root = Path(__file__).resolve().parents[2]
+    for name in ("MARKET_SCENARIOS.yaml", "FINANCEPY_BINDINGS.yaml"):
+        (tmp_path / name).write_bytes((root / name).read_bytes())
+    data = yaml.safe_load((root / manifest).read_text())
+    task = next(row for row in data["tasks"] if row["id"] == "F006")
+    task["benchmark_contract"][field] = value
+    _write_yaml(tmp_path, manifest, {**data, "tasks": [task]})
+    report = audit_task_manifests(root=tmp_path, manifest_names=(manifest,))
+    assert any(
+        issue.code == "financepy.invalid_swaption_convention" and field in issue.message
+        for issue in report.blocking_issues
+    )
+
+
 def test_financepy_contract_requires_references_economics_and_acceptance(tmp_path):
     from trellis.agent.task_manifest_validation import audit_task_manifests
 

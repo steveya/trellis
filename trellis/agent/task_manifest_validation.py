@@ -517,6 +517,18 @@ def _validate_financepy_task(
                 path=f"{path}.benchmark_contract",
             )
         )
+    elif _text(contract.get("product")).lower() == "swaption":
+        from trellis.agent.benchmark_contracts import _swaption_conventions
+
+        try:
+            _swaption_conventions(contract)
+        except ValueError as exc:
+            issues.append(
+                _issue(
+                    manifest_name, "financepy.invalid_swaption_convention", str(exc),
+                    task_id=task_id, path=f"{path}.benchmark_contract",
+                )
+            )
     if not _has_percentage_tolerance(task.get("cross_validate")):
         issues.append(
             _issue(

@@ -1319,6 +1319,30 @@ def _rate_cap_floor_overrides(
     }
 
 
+def _swaption_conventions(contract: Mapping[str, Any]) -> dict[str, Any]:
+    """Only absent fields may inherit a swaption convention default."""
+    resolved = {}
+    for field, target, parser in (
+        ("fixed_frequency", "swap_frequency", _frequency),
+        ("fixed_day_count", "day_count", _day_count),
+        ("float_frequency", "float_frequency", _frequency),
+        ("float_day_count", "float_day_count", _day_count),
+        ("model_time_day_count", "model_time_day_count", _day_count),
+    ):
+        if field not in contract:
+            continue
+        raw = contract[field]
+        value = parser(raw) if isinstance(raw, str) else None
+        if parser is _day_count and isinstance(raw, str) and raw.strip().lower() in {
+            "act/365f", "act_365f",
+        }:
+            value = DayCountConvention.ACT_365
+        if value is None:
+            raise ValueError(f"Unsupported swaption {field}: {raw!r}")
+        resolved[target] = value
+    return resolved
+
+
 def _swaption_overrides(
     contract: Mapping[str, Any],
     *,
@@ -1334,11 +1358,7 @@ def _swaption_overrides(
         "expiry_date": exercise_date,
         "swap_start": swap_start,
         "swap_end": maturity_date,
-        "swap_frequency": _frequency(contract.get("fixed_frequency")),
-        "day_count": _day_count(contract.get("fixed_day_count")),
-        "float_frequency": _frequency(contract.get("float_frequency")),
-        "float_day_count": _day_count(contract.get("float_day_count")),
-        "model_time_day_count": _day_count(contract.get("model_time_day_count")),
+        **_swaption_conventions(contract),
         "rate_index": (
             scenario_contract.forecast_curve_name
             if scenario_contract is not None and scenario_contract.forecast_curve_name

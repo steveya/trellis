@@ -115,6 +115,12 @@ comparison parameters, conventions, and tree-step controls. The retained
 ``price_swaption_tree(...)`` wrapper remains an independent reference rather
 than the source identity of the generated artifact.
 
+FinancePy swaption admission and direct benchmark hydration share the same
+convention checks. Each supplied fixed or floating frequency, day count and
+model clock must resolve to a supported value. A typo, null or empty string
+fails validation. Omitting the optional floating or clock fields retains the
+fixed-leg defaults. The model clock accepts `ACT/365F` as an alias for `ACT/365`.
+
 The repository row for T73 now authors the economics, named market scenario,
 exercise-value/output contract, model parameters, numerical controls, reference
 target, and per-target tolerances directly. Runtime synthesis must therefore

@@ -865,6 +865,29 @@ def test_extension_rainbow_overrides_reject_vector_underlier_mismatch():
         benchmark_spec_overrides(bad_task, root=ROOT)
 
 
+@pytest.mark.parametrize("field", [
+    "float_frequency", "float_day_count", "model_time_day_count",
+    "fixed_frequency", "fixed_day_count",
+])
+@pytest.mark.parametrize("value", ["quaterly", "", None, False, []])
+def test_swaption_overrides_reject_invalid_authored_conventions(field, value):
+    task = deepcopy(_benchmark_tasks()["F006"])
+    task["benchmark_contract"][field] = value
+    with pytest.raises(ValueError, match=field):
+        benchmark_spec_overrides(task, root=ROOT)
+
+
+def test_swaption_overrides_preserve_omitted_leg_defaults_and_act365f_alias():
+    task = deepcopy(_benchmark_tasks()["F006"])
+    contract = task["benchmark_contract"]
+    contract.pop("float_frequency")
+    contract.pop("float_day_count")
+    overrides = benchmark_spec_overrides(task, root=ROOT)
+    assert not {"float_frequency", "float_day_count", "model_time_day_count"} & overrides.keys()
+    contract["model_time_day_count"] = "ACT/365F"
+    assert benchmark_spec_overrides(task, root=ROOT)["model_time_day_count"] is DayCountConvention.ACT_365
+
+
 def test_benchmark_spec_overrides_cover_fx_rates_cap_and_swaption_contracts():
     tasks = _benchmark_tasks()
 
