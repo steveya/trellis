@@ -10,8 +10,8 @@ flags = (["/O2", "/std:c++17", "/fp:strict"] if sys.platform == "win32"
          else ["-O3", "-std=c++17", "-ffp-contract=off"])
 extensions = [] if mode == "0" else [
     setuptools.Extension(f"trellis._{name}", [f"native/{name}.cpp"], language="c++",
-                         optional=mode == "auto", extra_compile_args=flags)
-    for name in ("crr",)
+                         depends=["native/doubles.hpp"], optional=mode == "auto", extra_compile_args=flags)
+    for name in ("crr", "adi")
 ]
 
 with open("README.md", "r") as fh:

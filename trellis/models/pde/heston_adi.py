@@ -7,6 +7,7 @@ from datetime import date
 
 import numpy as raw_np
 
+from trellis import _native
 from trellis.core.date_utils import year_fraction
 from trellis.core.types import DayCountConvention
 from trellis.models.analytical.support import normalized_option_type, terminal_intrinsic
@@ -198,6 +199,36 @@ def _solve_heston_adi_price(resolved, cfg: HestonAdiPDEConfig) -> float:
     ) * raw_np.ones((1, n_v))
     _apply_spot_boundaries(values, s_grid, tau=0.0, resolved=resolved)
 
+    grid = None
+    if (
+        _native.adi is not None and _native.enabled()
+        and n_s * n_v <= 1_000_000 and n_t <= 100_000
+        and raw_np.isfinite([dt, theta, resolved.rate, s_max, v_max, process.kappa,
+                             process.theta, process.xi, process.rho]).all()
+    ):
+        edges = raw_np.asarray([
+            _spot_boundary_values(s_grid, (step + 1) * dt, resolved)
+            for step in range(n_t)
+        ], dtype=float)
+        grid = _native.adi.advance(s_grid, v_grid, values, edges, dt, theta * dt,
+                                   resolved.rate, process.kappa, process.theta, process.xi, process.rho)
+    if grid is None:
+        values = _advance_reference(values, s_grid, v_grid, resolved, n_t, dt, theta)
+    else:
+        values = raw_np.frombuffer(grid, dtype=float).reshape(n_s, n_v)
+
+    interpolated_variance = raw_np.asarray(
+        [
+            raw_np.interp(process.v0, v_grid, values[i, :])
+            for i in range(n_s)
+        ],
+        dtype=float,
+    )
+    return float(raw_np.interp(resolved.spot, s_grid, interpolated_variance))
+
+
+def _advance_reference(values, s_grid, v_grid, resolved, n_t, dt, theta):
+    process = resolved.runtime_binding.process
     for step in range(n_t):
         tau = (step + 1) * dt
         current = values.copy()
@@ -227,14 +258,7 @@ def _solve_heston_adi_price(resolved, cfg: HestonAdiPDEConfig) -> float:
         values[:, 0] = values[:, 1]
         values[:, -1] = values[:, -2]
 
-    interpolated_variance = raw_np.asarray(
-        [
-            raw_np.interp(process.v0, v_grid, values[i, :])
-            for i in range(n_s)
-        ],
-        dtype=float,
-    )
-    return float(raw_np.interp(resolved.spot, s_grid, interpolated_variance))
+    return values
 
 
 def _variance_grid_upper_bound(process, maturity: float, cfg: HestonAdiPDEConfig) -> float:

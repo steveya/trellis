@@ -680,9 +680,13 @@ repository root, run the following in the project environment.
 
    TRELLIS_BUILD_NATIVE=1 python3 setup.py build_ext --inplace --force
    TRELLIS_BUILD_NATIVE=1 python3 -m pytest tests/test_models/test_native_crr.py -q
+   TRELLIS_BUILD_NATIVE=1 python3 -m pytest tests/test_models/test_pde/test_native_adi.py -q
    python3 -m scripts.benchmark_native_crr
+   python3 -m scripts.benchmark_native_adi
 
-The benchmark checks price parity, warms each case and reports seven samples
-in milliseconds, with scalar and primitive-composed routes timed separately.
+Both benchmarks check price parity, warm each case and report seven samples
+in milliseconds. The CRR benchmark times the scalar and primitive-composed
+routes separately. The ADI benchmark includes the public result wrapper and
+compares to vectorized NumPy using the same grid and boundaries.
 Set ``TRELLIS_DISABLE_NATIVE=1`` to force reference execution at runtime.
 The extensions do single-threaded scalar pricing with the GIL held.
