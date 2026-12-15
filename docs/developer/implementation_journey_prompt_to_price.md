@@ -264,6 +264,9 @@ The plain strip route accepts a single `strike`. It blocks `cap_strike`,
 `floor_strike`, `call_price`, `call_strike`, `exercise_dates` and `call_dates`
 in authored terms before generation, even when empty or null. This prevents
 the generated adapter from selecting a collar or requesting callable pricing.
+Admission and spec hydration both require any authored `cap_floor` or
+`instrument_class` term to match the semantic product's instrument class.
+The shared strip spec takes its default directly from that product.
 
 Admission accepts only `ACT/365` for an authored `model_time_day_count`.
 Benchmark and semantic hydration carry it through cap, floor and strip specs

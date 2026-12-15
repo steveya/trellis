@@ -787,6 +787,8 @@ For a plain Monte Carlo cap or floor request, supply one ``strike`` and omit
 ``cap_strike``, ``floor_strike``, ``call_price``, ``call_strike``,
 ``exercise_dates`` and ``call_dates``. Even null or empty declarations of
 those terms block this route before pricing code is generated.
+If you include ``cap_floor`` or ``instrument_class`` in the terms, use the
+exact product name (``cap`` or ``floor``). You can omit both aliases.
 
 For cap/floor Monte Carlo, ``model_time_day_count="ACT/365"`` asks Trellis
 to check the clock it uses for option times. The check leaves dates and rates

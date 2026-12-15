@@ -1972,6 +1972,7 @@ def _forward_marginal_profile_failures(product, family_ir, calibration_step) -> 
         if term_name in terms:
             failures.append(f"unsupported_forward_marginal_profile:ignored_control:{term_name}")
     for term_name, expected in (
+        ("cap_floor", instrument), ("instrument_class", instrument),
         ("model", "black"), ("mc_distribution", process_family), ("sampling", "antithetic"),
         ("model_time_day_count", "ACT/365"),
     ):

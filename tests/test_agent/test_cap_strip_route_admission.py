@@ -101,6 +101,46 @@ def test_plain_marginal_strip_blocks_collar_and_callable_terms_before_generation
 
 
 @pytest.mark.parametrize("instrument_class", ["cap", "floor"])
+@pytest.mark.parametrize("field", ["cap_floor", "instrument_class"])
+@pytest.mark.parametrize("value", [None, "collar", "opposite"])
+def test_marginal_strip_rejects_contradictory_instrument_alias(instrument_class, field, value):
+    from trellis.agent.executor import _hydrate_spec_schema_defaults_from_semantics
+    from trellis.agent.planner import STATIC_SPECS
+
+    if value == "opposite":
+        value = "floor" if instrument_class == "cap" else "cap"
+    blueprint = _blueprint(instrument_class, term_fields={field: value})
+    route = find_route_by_id("monte_carlo_paths")
+    plan = SimpleNamespace(primitive_plan=SimpleNamespace(route=route.id))
+    gate = evaluate_pre_generation_gate(None, plan, semantic_blueprint=blueprint)
+    assert gate.decision == "block"
+    assert f"unsupported_forward_marginal_profile:{field}" in gate.route_admissibility_failures
+    for key in ("period_rate_option_strip", instrument_class):
+        with pytest.raises(ValueError, match=field):
+            _hydrate_spec_schema_defaults_from_semantics(
+                STATIC_SPECS[key], semantic_contract=blueprint.contract,
+            )
+
+
+@pytest.mark.parametrize("instrument_class", ["cap", "floor"])
+@pytest.mark.parametrize("explicit", [False, True])
+def test_marginal_strip_hydrates_declared_instrument_with_or_without_alias(
+    instrument_class, explicit,
+):
+    from trellis.agent.executor import _hydrate_spec_schema_defaults_from_semantics
+    from trellis.agent.planner import STATIC_SPECS
+
+    terms = {"cap_floor": instrument_class} if explicit else {}
+    blueprint = _blueprint(instrument_class, term_fields=terms)
+    route = find_route_by_id("monte_carlo_paths")
+    assert evaluate_route_admissibility(route, semantic_blueprint=blueprint).ok
+    schema = _hydrate_spec_schema_defaults_from_semantics(
+        STATIC_SPECS["period_rate_option_strip"], semantic_contract=blueprint.contract,
+    )
+    assert next(f.default for f in schema.fields if f.name == "instrument_class") == instrument_class
+
+
+@pytest.mark.parametrize("instrument_class", ["cap", "floor"])
 def test_forward_marginal_profile_retains_exercised_sampling_controls(instrument_class):
     blueprint = _blueprint(
         instrument_class,

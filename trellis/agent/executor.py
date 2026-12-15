@@ -598,6 +598,11 @@ def _hydrate_spec_schema_defaults_from_semantics(
     from trellis.agent.planner import FieldDef, SpecSchema
 
     spec_name = str(getattr(spec_schema, "spec_name", "") or "")
+    strip_instrument = getattr(product, "instrument_class", None)
+    if spec_name in {"AgentCapSpec", "AgentFloorSpec", "PeriodRateOptionStripSpec"}:
+        for name in ("cap_floor", "instrument_class"):
+            if name in term_fields and term_fields[name] != strip_instrument:
+                raise ValueError(f"Strip {name} must match the semantic instrument class")
 
     def _enum_default(prefix: str, raw_value: object | None) -> str | None:
         from trellis.core.types import DayCountConvention, Frequency
@@ -705,8 +710,8 @@ def _hydrate_spec_schema_defaults_from_semantics(
         ):
             if term_fields.get(name) is not None:
                 overrides[name] = str(term_fields[name])
-        if term_fields.get("cap_floor") is not None:
-            overrides["instrument_class"] = str(term_fields["cap_floor"])
+        if strip_instrument in {"cap", "floor"}:
+            overrides["instrument_class"] = strip_instrument
         if term_fields.get("payment_frequency") is not None:
             overrides["frequency"] = _enum_default(
                 "Frequency", str(term_fields["payment_frequency"]).upper(),
