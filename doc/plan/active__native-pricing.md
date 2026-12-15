@@ -7,8 +7,8 @@ with a vectorized alternative. Linear owns status.
 
 | Ticket | Scope | Status |
 | --- | --- | --- |
-| QUA-1309 | Compact CRR American puts and supplied binomial lattice rollback | In Progress |
-| QUA-1310 | Reused directional factors and batched Heston ADI solves | Todo |
+| QUA-1309 | Compact CRR American puts and supplied binomial lattice rollback | Done ([#901](https://github.com/steveya/trellis/pull/901)) |
+| QUA-1310 | Reused directional factors and batched Heston ADI solves | In Progress |
 
 ## Measurements
 
@@ -23,6 +23,15 @@ returned 6.088810110703037. Times exclude import, compilation and agent work.
 | Scalar helper | 221.4 | 1.94–1.98 | 0.086–0.087 |
 | Compile, build and price on a dense lattice | 219.4–219.7 | 6.96–7.47 | 4.89–5.36 |
 | Rollback on an existing lattice | 208–212 | included above | 0.077–0.085 |
+
+For a one-year ATM Heston call the default 80 × 36 × 120 grid returned
+10.407673306569984 in all three modes. The first seven-sample trial of
+`python3 -m scripts.benchmark_native_adi` measured 615 ms reference,
+33.6 ms vectorized NumPy and 2.52 ms with C++ on the same machine while
+the lattice test gate was running. These times include market binding,
+grid setup, interpolation and result construction with transform diagnostics
+off. The C++ implementation also moves stencil evaluation inside the sweep,
+which the earlier 9.54 ms batched-solve prototype left in Python.
 
 No production frequency data was available. The local study found little
 incremental gain over optimized vectorization for callable bonds and

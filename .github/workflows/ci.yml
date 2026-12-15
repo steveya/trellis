@@ -37,7 +37,7 @@ jobs:
           python -m pip install -e ".[dev,agent,mcp,pipeline]"
 
       - name: Verify compiled pricing against Python
-        run: python -m pytest tests/test_models/test_native_crr.py -q
+        run: python -m pytest tests/test_models/test_native_crr.py tests/test_models/test_pde/test_native_adi.py -q
 
       - name: Build package
         run: python -m build

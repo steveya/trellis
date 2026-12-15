@@ -2237,6 +2237,6 @@ Optional compiled pricing
 -------------------------
 
 A build with the optional C++ extension automatically accelerates standard
-CRR American puts. Keep using the same specifications, market inputs and
+CRR American puts and European Heston ADI pricing. Keep using the same specifications, market inputs and
 pricing methods. Set ``TRELLIS_DISABLE_NATIVE=1`` to compare with the Python
 implementation. An installation without the extension uses Python.

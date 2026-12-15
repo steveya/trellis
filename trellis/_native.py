@@ -7,5 +7,11 @@ except ImportError:
     crr = None
 
 
+try:
+    from trellis import _adi as adi
+except ImportError:
+    adi = None
+
+
 def enabled():
     return os.environ.get("TRELLIS_DISABLE_NATIVE", "0") != "1"
