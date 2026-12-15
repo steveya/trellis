@@ -4850,6 +4850,7 @@ def _american_equity_tree_primitive_body(
             topology,
             mesh,
             model,
+            scalar_contract=contract,
             spot=resolved.spot,
             rate=resolved.rate,
             dividend_yield=resolved.dividend_yield,

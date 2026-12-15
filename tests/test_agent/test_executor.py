@@ -3047,6 +3047,7 @@ def test_deterministic_exact_binding_materializes_american_tree_from_primitives(
         "compile_lattice_recipe",
         "build_lattice",
         "price_on_lattice",
+        "scalar_contract=contract",
         "dividend_yield=resolved.dividend_yield",
     ):
         assert fragment in generated.code
@@ -3203,7 +3204,8 @@ def test_deterministic_american_tree_rejects_empty_bermudan_schedule_window():
         payoff.evaluate(market)
 
 
-def test_deterministic_american_tree_primitive_composition_executes():
+@pytest.mark.parametrize("target,steps", [("crr_tree", 800), ("high_step_tree_2000", 2000)])
+def test_deterministic_american_tree_primitive_composition_executes(monkeypatch, target, steps):
     from datetime import date as _date
 
     import numpy as _np
@@ -3240,7 +3242,7 @@ def test_deterministic_american_tree_primitive_composition_executes():
             generation_plan=generation_plan,
         ),
         generation_plan,
-        comparison_target="crr_tree",
+        comparison_target=target,
     )
 
     assert generated is not None
@@ -3261,7 +3263,19 @@ def test_deterministic_american_tree_primitive_composition_executes():
         vol_surface=_FlatBlackVol(),
     )
 
+    from trellis import _native
+    if _native.crr is not None and _native.enabled():
+        sizes = []
+        compact = _native.crr.compact
+
+        def record(*args):
+            sizes.append(len(args[-1]) - 1)
+            return compact(*args)
+
+        monkeypatch.setattr(_native.crr, "compact", record)
     assert float(payoff.evaluate(market)) == pytest.approx(6.09, abs=0.15)
+    if _native.crr is not None and _native.enabled():
+        assert sizes == [steps]
 
 
 @pytest.mark.parametrize("instrument_type", ["american_put", "american_option"])
