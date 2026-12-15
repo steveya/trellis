@@ -7,7 +7,7 @@ with a vectorized alternative. Linear owns status.
 
 | Ticket | Scope | Status |
 | --- | --- | --- |
-| QUA-1309 | Compact CRR American puts and supplied binomial lattice rollback | In Progress |
+| QUA-1309 | Compact CRR American puts and supplied binomial lattice rollback | Done ([#901](https://github.com/steveya/trellis/pull/901)) |
 | QUA-1310 | Reused directional factors and batched Heston ADI solves | In Progress |
 
 ## Measurements
