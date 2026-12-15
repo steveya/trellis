@@ -228,6 +228,69 @@ It was:
 
 ## What Is Still Transitional
 
+The E22 cap-strip proof now follows an authored contract end to end. Its
+manifest specifies every accrual, fixing and payment date, ACT/360 accrual,
+ACT/365 option time, ACT/ACT ISDA curve time, unadjusted dates, named market scenario and the
+100,000-path/seed-42 antithetic forward-marginal comparison. The direct
+semantic bridge preserves these fields when specializing to analytical or
+Monte Carlo. Generated spec defaults and benchmark overrides carry the
+same dates and controls; optional strip terms keep their declared defaults
+so smoke validation cannot invent a callable feature or collar strike. A plain
+unstructured cap/floor smoke fixture retains a usable common strike; an
+authored strike uses its hydrated default. The rendered build request includes
+the authored valuation measure, output unit and output currency.
+
+The cap/floor Monte Carlo family IR names scalar forward-rate marginals,
+exact lognormal antithetic sampling and independent fixing observations under
+each period's payment-forward measure. It does not describe that helper as
+Hull-White, an OU transition, or a replayed short-rate path. Both the stress and
+binding-first proof inventories use E22's `analytical` / `monte_carlo` targets
+and the `analytical` reference.
+
+The canonical Monte Carlo route declares these forward-marginal capabilities,
+with admission restricted to the existing Black cap/floor helper profile.
+Mismatched product, state, process, path requirement, reducer, measure, helper
+or calibration assumptions return `unsupported_forward_marginal_profile`
+failures before ordinary generation. This is not generic joint-forward process
+support. The loaded E22 end-to-end test also evaluates the ordinary pre-generation
+gate, so an exact-binding replay cannot hide a route-admission failure.
+
+For plain cap/floor Monte Carlo, the route rejects `n_steps`, `mean_reversion`,
+`a`, `sigma`, `discount_curve`, `forward_curve`, `vol`, `is_payer`, `shift` and
+`sabr` by key presence, including zero and null values. The helper ignores
+these inputs. It uses the bound market, path count and seed.
+
+The plain strip route accepts a single `strike`. It blocks `cap_strike`,
+`floor_strike`, `call_price`, `call_strike`, `exercise_dates` and `call_dates`
+in authored terms before generation, even when empty or null. This prevents
+the generated adapter from selecting a collar or requesting callable pricing.
+Admission and spec hydration both require any authored `cap_floor` or
+`instrument_class` term to match the semantic product's instrument class.
+The shared strip spec takes its default directly from that product.
+
+Admission accepts only `ACT/365` for an authored `model_time_day_count`.
+Benchmark and semantic hydration carry it through cap, floor and strip specs
+to the generated Monte Carlo call. The helper raises `NotImplementedError`
+when an inferred timeline on time-only curves uses another clock. Explicit
+periods, date-aware curves and inferred ACT/365 schedules honor the assertion.
+Omission preserves the existing timeline.
+
+Both the direct helper and the static-leg execution adapter carry `n_paths`,
+`seed` and `model_time_day_count` from the hydrated spec. Static-leg execution
+passes these terms to the Monte Carlo kernel, including a seed of zero.
+Analytical pricing continues to use its own model and smile inputs.
+Route admission, benchmark hydration and the Monte Carlo helper check
+sample counts and seeds before integer conversion or sampling. Counts must
+be positive integers and seeds must fit an unsigned 32-bit integer. Direct
+helper calls may still omit the seed to use the existing fallback.
+
+The exact validator accepts the authored source row and its canonical
+materialized market envelope. It rejects altered economics, controls or
+scenario values before build. The title is descriptive only, and the
+comparison reports USD holder present value against its explicit 0.5%
+analytical-reference tolerance. Reproduce it with
+`scripts/run_tasks.py --task-id E22 --corpus proof_legacy --status all --offline-local-agents --fresh-build`.
+
 The system is much more coherent than it was, but a few things remain
 transitional:
 
