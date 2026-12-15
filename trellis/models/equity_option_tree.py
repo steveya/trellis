@@ -145,6 +145,7 @@ def price_vanilla_equity_option_tree(
         _native.crr is not None and _native.enabled()
         and type(model) is str and model.strip().lower() == "crr"
         and lattice_algebra.LATTICE_MODEL_REGISTRY.get("crr") is lattice_algebra._STANDARD_CRR
+        and lattice_algebra.CALIBRATION_STRATEGIES.get("none") is lattice_algebra._STANDARD_ANALYTICAL
         and resolved.exercise_style == "american" and resolved.option_type == "put"
         and type(n_steps) is int and 0 < n_steps <= 100_000
         and resolved.spot > 0 and resolved.sigma > 0

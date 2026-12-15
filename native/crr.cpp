@@ -2,6 +2,7 @@
 #define PY_SSIZE_T_CLEAN
 #include <Python.h>
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <vector>
@@ -37,8 +38,12 @@ PyObject* rollback(Py_ssize_t n, double strike, Spot spot, Continuation continua
         };
         for (Py_ssize_t j = 0; j <= n; ++j) a[j] = intrinsic(n, j);
         for (Py_ssize_t i = n-1; i >= 0; --i) {
-            for (Py_ssize_t j = 0; j <= i; ++j)
-                b[j] = std::max(continuation(i, j, a[j], a[j+1]), intrinsic(i, j));
+            for (Py_ssize_t j = 0; j <= i; ++j) {
+                const double exercise = intrinsic(i, j);
+                const double hold = continuation(i, j, a[j], a[j+1]);
+                // numpy.maximum propagates NaN from either operand.
+                b[j] = std::isnan(exercise) ? exercise : std::max(hold, exercise);
+            }
             a.swap(b);
         }
         return PyFloat_FromDouble(a[0]);
