@@ -35,19 +35,43 @@ def callable_duration_contract() -> dict[str, Any]:
     }
 
 
-def validated_callable_anchor_price(value: Any) -> float:
-    """Validate the authoritative evaluator output before scalar conversion."""
+def _check_anchor_value(value: Any) -> None:
     if (
         isinstance(value, bool) or not isinstance(value, (int, float))
         or not math.isfinite(value) or value <= 0.0
     ):
         raise ValueError("Duration anchor must be a finite positive non-boolean holder PV")
-    metadata = dict(getattr(value, "metadata", {}) or {})
-    if any(
-        key in metadata and metadata[key] != expected
+
+
+def price_callable_duration_anchor(payoff, market_state, *, fixture: Mapping[str, Any]):
+    """Price the bound T89 payoff under the admitted fixture's USD holder-PV contract."""
+    from trellis.analytics.result import ScalarRiskMeasureOutput
+    from trellis.engine.payoff_pricer import price_payoff
+
+    value = price_payoff(payoff, market_state)
+    _check_anchor_value(value)
+    # Preserve any evidence returned by the underlying evaluator. Only the
+    # built-in scalar PV path derives its reporting terms from the fixture.
+    if hasattr(value, "metadata"):
+        validated_callable_anchor_price(value)
+        return value
+    return ScalarRiskMeasureOutput(value, metadata={
+        "status": "passed", "unit": fixture["output_unit"],
+        "output_unit": fixture["output_unit"], "output_currency": fixture["output_currency"],
+        "valuation_measure": fixture["valuation_measure"],
+    })
+
+
+def validated_callable_anchor_price(value: Any) -> float:
+    """Require complete price evidence before extracting the denominator."""
+    _check_anchor_value(value)
+    metadata = getattr(value, "metadata", None)
+    if not isinstance(metadata, Mapping) or any(
+        metadata.get(key) != expected
         for key, expected in (
             ("status", "passed"), ("unit", "currency_amount"),
             ("output_unit", "currency_amount"), ("output_currency", "USD"),
+            ("valuation_measure", "holder_present_value"),
         )
     ):
         raise ValueError("Duration anchor has invalid price units or failed status")

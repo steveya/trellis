@@ -892,12 +892,21 @@ denominator definition, risk coordinate and reference role. The OAS lane
 requires its own measure identity, a numeric zero spread and a null market
 price. Returning a bare number or the reference measure's output fails even
 when the duration agrees. The report reader repeats these checks.
+The built-in T89 price adapter evaluates the bound payoff and reports the
+finite positive scalar under the admitted fixture's USD holder-PV terms.
+It preserves and validates any metadata already attached to that price.
+An injected ``price_fn`` must supply its own evidence. The runtime passes
+the tagged anchor to both the measure and report validators, then records
+its evidence under ``output_metadata[target]["price"]``.
 Existing ``output_tolerances_pct`` performs the relative-duration comparison.
 Missing, failed, non-finite, misunitized, or mismatched duration fails the task
 even when both holder prices agree; no external oracle is claimed.
 Direct ``run_task`` calls recognize the reserved, whitespace-normalized ``T89``
 ID independently of mutable corpus/manifest labels and validate its exact
 contract before deriving descriptions, semantics or comparison targets.
+The runner uses the same normalized proof identity for validation, routing
+and persistence. If the supplied ID, corpus or manifest differs, the result
+retains the original labels under ``supplied_task_provenance``.
 Malformed requests produce a persisted failure with zero attempts before
 market construction. Contradictory task kinds cannot redirect T89 through
 the early FpML dispatcher. Ordinary FpML requests retain their existing behavior.

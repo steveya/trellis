@@ -1363,6 +1363,10 @@ validation, market-price OAS calibration, or a callable Vega claim.
 The duration results remain usable as floats. Inspect their ``metadata``
 for the measure name, units, status, actual bump and anchor price. T89
 requires this evidence from each measure, even when the numbers agree.
+For a custom T89 price evaluator, return a finite positive price with
+``metadata`` containing ``status="passed"``, ``valuation_measure="holder_present_value"``,
+``output_currency="USD"`` and both ``unit`` and ``output_unit`` set to
+``"currency_amount"``. An untagged custom price fails before duration is computed.
 
 Some retained rows are intentionally executable only as certified honest
 blocks. For example, T09 asks for a step-up callable bond without supplying the

@@ -17,6 +17,46 @@ def _task():
     return next(task for task in load_task_manifest("TASKS_PROOF_LEGACY.yaml") if task["id"] == "T89")
 
 
+def _anchor(value=96.0):
+    from trellis.analytics.result import ScalarRiskMeasureOutput
+
+    return ScalarRiskMeasureOutput(value, metadata={
+        "status": "passed", "unit": "currency_amount", "output_unit": "currency_amount",
+        "output_currency": "USD", "valuation_measure": "holder_present_value",
+    })
+
+
+@pytest.mark.parametrize("missing", [None, "unit", "output_unit", "status", "output_currency", "valuation_measure"])
+def test_anchor_validation_requires_complete_price_evidence(missing):
+    from trellis.agent.task_analytics import validated_callable_anchor_price
+
+    anchor = _anchor()
+    if missing:
+        del anchor.metadata[missing]
+        with pytest.raises(ValueError):
+            validated_callable_anchor_price(anchor)
+    else:
+        assert validated_callable_anchor_price(anchor) == 96.0
+
+
+@pytest.mark.parametrize("defect", ["boolean", "empty", "failed", "wrong_currency"])
+def test_builtin_anchor_does_not_relabel_invalid_price_evidence(monkeypatch, defect):
+    from trellis.agent.task_analytics import price_callable_duration_anchor
+
+    price = _anchor()
+    if defect == "boolean":
+        price = True
+    elif defect == "empty":
+        price.metadata.clear()
+    elif defect == "failed":
+        price.metadata["status"] = "failed"
+    else:
+        price.metadata["output_currency"] = "EUR"
+    monkeypatch.setattr("trellis.engine.payoff_pricer.price_payoff", lambda *_: price)
+    with pytest.raises(ValueError, match="anchor"):
+        price_callable_duration_anchor(object(), object(), fixture=_task()["benchmark_contract"])
+
+
 @pytest.fixture
 def isolated_task_artifacts(monkeypatch, tmp_path):
     import sys
@@ -106,7 +146,7 @@ def test_duration_bridge_executes_authored_measures_on_dated_curve(monkeypatch):
     for target in task["cross_validate"]["internal"]:
         output = evaluate_comparison_analytics(
             payoff, market, target_id=target,
-            contract=task["cross_validate"]["analytics_contract"], anchor_price=anchor,
+            contract=task["cross_validate"]["analytics_contract"], anchor_price=_anchor(anchor),
         )["effective_duration"]
         assert output["value"] == pytest.approx(expected, rel=1e-12)
         assert output["unit"] == "years"
@@ -150,7 +190,8 @@ def test_t89_rejects_contract_drift(mutation):
 
 
 @pytest.mark.global_workflow
-def test_t89_fresh_offline_run_requires_duration_and_authored_tree_controls(monkeypatch, tmp_path, isolated_task_artifacts):
+@pytest.mark.parametrize("provenance", ["authored", "spoofed", "removed"])
+def test_t89_fresh_offline_run_requires_duration_and_authored_tree_controls(monkeypatch, tmp_path, isolated_task_artifacts, provenance):
     from trellis.agent.task_runtime import run_task
     from trellis.models.trees import lattice
 
@@ -164,13 +205,31 @@ def test_t89_fresh_offline_run_requires_duration_and_authored_tree_controls(monk
 
     monkeypatch.setattr(lattice, "build_generic_lattice", observe)
     task = {**_task(), "title": "Unrelated renamed proof"}
+    if provenance == "spoofed":
+        task.update(id=" T89 ", task_corpus="extension", task_definition_manifest="TASKS_EXTENSION.yaml")
+    elif provenance == "removed":
+        task.pop("task_corpus")
+        task.pop("task_definition_manifest")
+    original_task = deepcopy(task)
     result = run_task(task, None, fresh_build=True, task_run_storage_root=tmp_path)
+    assert task == original_task
+    assert result["task_id"] == "T89"
+    assert result["task_corpus"] == "proof_legacy"
+    assert result["task_definition_manifest"] == "TASKS_PROOF_LEGACY.yaml"
+    assert result["semantic_contract_id"] == "callable_bond"
+    if provenance != "authored":
+        assert result["supplied_task_provenance"] == {
+            key: task.get(key) for key in ("id", "task_corpus", "task_definition_manifest")
+        }
     assert result["success"], result
     report = result["cross_validation"]
     assert report["status"] == "passed"
     assert report["output_validation"]["effective_duration"]["output_unit"] == "years"
     for target in task["cross_validate"]["internal"]:
         assert report["outputs"][target]["price"] == pytest.approx(96.8252972854, abs=1e-7)
+        price_metadata = report["output_metadata"][target]["price"]
+        for key, expected_value in _anchor().metadata.items():
+            assert price_metadata[key] == expected_value
         assert report["outputs"][target]["effective_duration"] == pytest.approx(5.533555119264439, abs=1e-8)
         assert report["output_metadata"][target]["effective_duration"]["bump_bps"] == 25.0
         metadata = report["output_metadata"][target]["effective_duration"]
@@ -208,7 +267,7 @@ def test_duration_bridge_rejects_raw_bad_measure_before_float_conversion(monkeyp
     with pytest.raises(ValueError):
         evaluate_comparison_analytics(
             object(), object(), target_id="oas_bump_duration",
-            contract=_task()["cross_validate"]["analytics_contract"], anchor_price=96.0,
+            contract=_task()["cross_validate"]["analytics_contract"], anchor_price=_anchor(),
         )
 
 
@@ -239,7 +298,7 @@ def test_duration_bridge_requires_producer_metadata(
     with pytest.raises(ValueError):
         evaluate_comparison_analytics(
             object(), object(), target_id=target_id,
-            contract=_task()["cross_validate"]["analytics_contract"], anchor_price=96.0,
+            contract=_task()["cross_validate"]["analytics_contract"], anchor_price=_anchor(),
         )
 
 
@@ -268,7 +327,7 @@ def test_oas_duration_bridge_rejects_wrong_producer_identity_or_anchor(monkeypat
     with pytest.raises(ValueError):
         evaluate_comparison_analytics(
             object(), object(), target_id="oas_bump_duration",
-            contract=_task()["cross_validate"]["analytics_contract"], anchor_price=96.0,
+            contract=_task()["cross_validate"]["analytics_contract"], anchor_price=_anchor(),
         )
 
 
@@ -289,7 +348,7 @@ def test_duration_output_validation_requires_complete_execution_metadata(missing
     payload = {"effective_duration": {
         "value": 5.5, "unit": "years", "status": "passed", "metadata": metadata,
     }}
-    kwargs = {"target_id": "oas_bump_duration", "contract": contract, "anchor_price": 96.0}
+    kwargs = {"target_id": "oas_bump_duration", "contract": contract, "anchor_price": _anchor()}
     if missing_key:
         metadata.pop(missing_key)
         with pytest.raises(ValueError):
@@ -430,7 +489,7 @@ def test_duration_comparison_fails_bad_output_even_when_prices_agree(monkeypatch
     monkeypatch.setattr(task_analytics, "evaluate_comparison_analytics", outputs)
     report = _cross_validate_comparison_task(
         targets, live, market, configured_targets=task["cross_validate"],
-        payoff_factory=lambda *args: payoff, price_fn=lambda *args: 96.0,
+        payoff_factory=lambda *args: payoff, price_fn=lambda *args: _anchor(),
     )
     assert report["prices"] == {target.target_id: 96.0 for target in targets}
     assert report["status"] == "failed"
@@ -441,6 +500,7 @@ def test_duration_comparison_fails_bad_output_even_when_prices_agree(monkeypatch
 
 @pytest.mark.parametrize("value, metadata", [
     (True, {}), (float("inf"), {}), (float("nan"), {}), (0.0, {}),
+    (96.0, None), (96.0, {}), (96.0, {"status": "passed"}),
     (96.0, {"status": "failed"}), (96.0, {"output_unit": "years"}),
 ])
 def test_t89_rejects_invalid_evaluator_anchor_before_analytics(monkeypatch, value, metadata):
@@ -459,7 +519,7 @@ def test_t89_rejects_invalid_evaluator_anchor_before_analytics(monkeypatch, valu
     })
     analytics_calls = []
     monkeypatch.setattr(task_analytics, "evaluate_comparison_analytics", lambda *args, **kwargs: analytics_calls.append(kwargs))
-    raw = ScalarRiskMeasureOutput(value, metadata=metadata) if metadata else value
+    raw = ScalarRiskMeasureOutput(value, metadata=metadata) if metadata is not None and not isinstance(value, bool) else value
     report = _cross_validate_comparison_task(
         targets, live, market, configured_targets=task["cross_validate"],
         payoff_factory=lambda *args: payoff, price_fn=lambda *args: raw,

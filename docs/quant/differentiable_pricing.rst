@@ -412,6 +412,10 @@ an internal same-payoff, same-model identity with relative tolerance
 ``0.000001%`` of reference duration; it is not an independent pricing oracle,
 a market-price OAS calibration test, or a Vega proof.
 
+The denominator requires a finite, positive USD holder PV. T89 validates
+the price unit, currency, valuation measure and successful evaluation status
+before the bump calculation and again when checking the duration report.
+
 Both measures return float-like ``ScalarRiskMeasureOutput`` values. Their
 metadata identify the measure, units in years and calculation status.
 Finite differences report the executed bump and denominator price.

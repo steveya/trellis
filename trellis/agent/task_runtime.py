@@ -2395,18 +2395,24 @@ def run_task(
     """Execute one task with separate artifact-freshness and source-origin policy."""
     is_t89_duration_proof = str(task.get("id") or "").strip() == "T89"
     task_admission_error = None
+    supplied_provenance = None
     if is_t89_duration_proof:
         from trellis.agent.task_manifest_validation import (
             TaskManifestValidationError,
             assert_executable_task_selection,
         )
 
-        # The reserved ID, not mutable provenance labels, identifies this
-        # proof. Validate before deriving anything from its authored fields.
+        # Use the same reserved identity for admission and semantic routing.
+        # Keep the caller's labels available for audit without mutating its task.
+        identity = {
+            "id": "T89", "task_corpus": "proof_legacy",
+            "task_definition_manifest": "TASKS_PROOF_LEGACY.yaml",
+        }
+        if any(task.get(key) != value for key, value in identity.items()):
+            supplied_provenance = {key: task.get(key) for key in identity}
+        task = {**task, **identity}
         try:
-            assert_executable_task_selection([{
-                **task, "task_definition_manifest": "TASKS_PROOF_LEGACY.yaml",
-            }])
+            assert_executable_task_selection([task])
         except TaskManifestValidationError as exc:
             # Preserve the normal result/persistence path without attempting
             # semantic setup on the rejected contract.
@@ -2559,6 +2565,8 @@ def run_task(
         "post_build_learning_policy": post_build_learning_policy,
         "recovery_attempts": [],
     }
+    if supplied_provenance is not None:
+        result_data["supplied_task_provenance"] = supplied_provenance
     if computational_problem_payload is not None:
         result_data["computational_problem"] = computational_problem_payload
     if llm_cassette_payload is not None:
@@ -2726,6 +2734,11 @@ def run_task(
                 for payload in method_results.values()
                 for gap in payload["knowledge_gaps"]
             })
+            if is_t89_duration_proof and price_fn is None:
+                from functools import partial
+                from trellis.agent.task_analytics import price_callable_duration_anchor
+
+                price_fn = partial(price_callable_duration_anchor, fixture=task["benchmark_contract"])
             cross_validation = _cross_validate_comparison_task(
                 comparison_targets,
                 live_results,
@@ -5284,39 +5297,33 @@ def _cross_validate_comparison_task(
                                 }
                         except Exception as exc:
                             output_errors[target.target_id] = str(exc)
-                if "price" not in target_outputs:
-                    raw_price = price_fn(payoff, market_state)
-                    if analytics_contract is not None:
-                        from trellis.agent.task_analytics import validated_callable_anchor_price
-
-                        target_outputs["price"] = validated_callable_anchor_price(raw_price)
-                    else:
-                        target_outputs["price"] = float(raw_price)
                 if analytics_contract is not None:
                     from trellis.agent.task_analytics import (
                         evaluate_comparison_analytics,
+                        validated_callable_anchor_price,
                         validated_comparison_analytics_values,
                     )
 
-                    # Required analytics are computed here, not inferred from
-                    # equal prices or untyped adapter benchmark outputs.
-                    for name in output_tolerances:
-                        target_outputs.pop(name, None)
+                    anchor = price_fn(payoff, market_state)
+                    target_outputs["price"] = validated_callable_anchor_price(anchor)
+                    output_metadata[target.target_id] = {"price": dict(anchor.metadata)}
                     try:
                         analytics_payload = evaluate_comparison_analytics(
                             payoff, market_state, target_id=target.target_id,
                             contract=analytics_contract,
-                            anchor_price=target_outputs["price"],
+                            anchor_price=anchor,
                         )
                         values, metadata = validated_comparison_analytics_values(
                             analytics_payload, target_id=target.target_id,
                             contract=analytics_contract,
-                            anchor_price=target_outputs["price"],
+                            anchor_price=anchor,
                         )
                         target_outputs.update(values)
-                        output_metadata[target.target_id] = metadata
+                        output_metadata[target.target_id].update(metadata)
                     except Exception as exc:
                         output_errors[target.target_id] = str(exc)
+                elif "price" not in target_outputs:
+                    target_outputs["price"] = float(price_fn(payoff, market_state))
                 priced[target.target_id] = float(target_outputs["price"])
                 outputs[target.target_id] = target_outputs
             except Exception as exc:
