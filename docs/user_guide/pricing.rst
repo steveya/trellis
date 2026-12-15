@@ -783,6 +783,11 @@ does not establish short-rate path simulation or general cap-market
 calibration support. The manifest fails admission if its required terms
 or controls are missing or changed.
 
+For a plain Monte Carlo cap or floor request, supply one ``strike`` and omit
+``cap_strike``, ``floor_strike``, ``call_price``, ``call_strike``,
+``exercise_dates`` and ``call_dates``. Even null or empty declarations of
+those terms block this route before pricing code is generated.
+
 For cap/floor Monte Carlo, ``model_time_day_count="ACT/365"`` asks Trellis
 to check the clock it uses for option times. The check leaves dates and rates
 unchanged. With time-only curves and an inferred schedule, the accrual

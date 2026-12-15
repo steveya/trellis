@@ -1380,6 +1380,8 @@ The Monte Carlo helper takes curves and Black volatility from the bound
 market. It uses the authored path count and seed. Admission rejects explicit
 short-rate dynamics, time steps, direct curve or volatility overrides, collar
 direction and analytical smile controls, even when their values are zero or null.
+Plain caps and floors use a single strike. The route also rejects separate
+collar strikes and callable terms before generation.
 
 An optional ``model_time_day_count="ACT/365"`` asserts the existing fixing
 clock. Explicit periods and date-aware curves use ACT/365 for model times

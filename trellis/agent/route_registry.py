@@ -1947,6 +1947,14 @@ def _forward_marginal_profile_failures(product, family_ir, calibration_step) -> 
     from trellis.models.rate_cap_floor import _validate_strip_sampling_control
 
     terms = getattr(product, "term_fields", {}) or {}
+    # Plain strips use strike. Either leg-specific strike selects the collar
+    # branch, and the generated helper also forwards both callable aliases.
+    for name in (
+        "cap_strike", "floor_strike", "call_price", "call_strike",
+        "exercise_dates", "call_dates",
+    ):
+        if name in terms:
+            failures.append(f"unsupported_forward_marginal_profile:{name}")
     for name in ("n_paths", "seed"):
         if name in terms:
             try:

@@ -260,6 +260,11 @@ For plain cap/floor Monte Carlo, the route rejects `n_steps`, `mean_reversion`,
 `sabr` by key presence, including zero and null values. The helper ignores
 these inputs. It uses the bound market, path count and seed.
 
+The plain strip route accepts a single `strike`. It blocks `cap_strike`,
+`floor_strike`, `call_price`, `call_strike`, `exercise_dates` and `call_dates`
+in authored terms before generation, even when empty or null. This prevents
+the generated adapter from selecting a collar or requesting callable pricing.
+
 Admission accepts only `ACT/365` for an authored `model_time_day_count`.
 Benchmark and semantic hydration carry it through cap, floor and strip specs
 to the generated Monte Carlo call. The helper raises `NotImplementedError`

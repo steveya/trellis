@@ -72,6 +72,35 @@ def test_forward_marginal_profile_rejects_explicit_ignored_helper_controls(
 
 
 @pytest.mark.parametrize("instrument_class", ["cap", "floor"])
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("cap_strike", 0.04),
+        ("floor_strike", 0.02),
+        ("call_price", 0),
+        ("call_strike", 100),
+        ("exercise_dates", ("2025-02-15",)),
+        ("call_dates", ("2025-05-15",)),
+        ("exercise_dates", ()),
+        ("floor_strike", None),
+    ],
+)
+def test_plain_marginal_strip_blocks_collar_and_callable_terms_before_generation(
+    instrument_class, field, value,
+):
+    blueprint = _blueprint(instrument_class, term_fields={"strike": 0.03, field: value})
+    route = find_route_by_id("monte_carlo_paths")
+    decision = evaluate_route_admissibility(route, semantic_blueprint=blueprint)
+    failure = f"unsupported_forward_marginal_profile:{field}"
+    assert not decision.ok
+    assert failure in decision.failures
+    plan = SimpleNamespace(primitive_plan=SimpleNamespace(route=route.id))
+    gate = evaluate_pre_generation_gate(None, plan, semantic_blueprint=blueprint)
+    assert gate.decision == "block"
+    assert failure in gate.route_admissibility_failures
+
+
+@pytest.mark.parametrize("instrument_class", ["cap", "floor"])
 def test_forward_marginal_profile_retains_exercised_sampling_controls(instrument_class):
     blueprint = _blueprint(
         instrument_class,
