@@ -9,8 +9,37 @@ with a vectorized alternative. Linear owns status.
 | --- | --- | --- |
 | QUA-1309 | Compact CRR American puts and supplied binomial lattice rollback | Done ([#901](https://github.com/steveya/trellis/pull/901)) |
 | QUA-1310 | Reused directional factors and batched Heston ADI solves | Done ([#902](https://github.com/steveya/trellis/pull/902)) |
+| QUA-1311 | Compact scalar execution for generated American put recipes | Done ([#904](https://github.com/steveya/trellis/pull/904)) |
 
-## Final measurements
+## Generated American puts
+
+At `d1ccd9798` the checked-in American put adapter and deterministic CRR tree
+emitter request compact execution through `build_lattice(..., scalar_contract=contract)`.
+They still resolve market inputs, compile the contract, honor dividend carry
+and apply notional. At 500 steps the ordinary builder allocates 8,024,016
+bytes for states, discounts and probabilities. The compact kernel uses two
+501-element multiplier arrays and two value rows, totaling 16,032 bytes of
+double payload excluding temporary arrays and object overhead.
+
+Run `python3 -m scripts.benchmark_agent_crr --steps 500` with the native
+extension enabled. Compare the two adapter timings with the scalar helper
+and the separate dense build and rollback timings. Code generation and
+imports finish before the timer starts. The original primitive benchmark
+below deliberately builds a mutable lattice and remains a dense control.
+
+In a first local run with other tests active, the checked-in and freshly
+generated adapters took about 0.122 ms each, versus 5.21 and 5.27 ms on
+`139d132f6`. Market resolution and recipe compilation together took about
+0.020 ms. These are illustrative timings, not a latency guarantee.
+
+The tested paths include the configurable and fixed 2,000-step targets.
+Across 362 seeded outputs, all 82 previously dense native calls used
+compact rollback. Every value matched both the earlier code and disabled
+native execution. T14 and T27 could not run as offline proof tasks because
+the legacy manifest validator rejected their incomplete contracts on both
+revisions. The comparisons exercised the emitted modules directly.
+
+## Original measurements
 
 The measured source matches the numerical code merged at `15b5622bb`.
 With local test gates finished, run the two benchmark modules twice from a
@@ -36,9 +65,9 @@ agent generation and data retrieval.
 | Heston ADI result, 80 × 36 × 120 | 578.0–584.6 | 31.34–31.58 | 2.29–2.32 |
 
 The one-year 500-step American put with spot and strike 100, rate 5%
-and volatility 20% returned 6.088810110703037 in every mode. Compact
-storage applies only to the scalar helper. Compiled agent recipes still
-construct and honor the entire dense lattice. Review added regression
+and volatility 20% returned 6.088810110703037 in every mode. At that revision, compact
+storage applied only to the scalar helper. Compiled agent recipes still
+constructed and honored the entire dense lattice. Review added regression
 tests for intermediate NaN states and replacement calibration strategies.
 
 The one-year ATM Heston call returned 10.407673306569984 in all three
