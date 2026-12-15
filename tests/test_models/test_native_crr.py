@@ -133,3 +133,89 @@ def test_replaced_calibration_is_used(backend, monkeypatch):
 
     monkeypatch.setitem(algebra.CALIBRATION_STRATEGIES, "none", CustomDiscount())
     assert eq.price_vanilla_equity_option_tree(MARKET, SPEC, n_steps=29) == 0.
+
+
+def _adapter(n, **changes):
+    from trellis.instruments._agent.buildapayoff import (
+        AmericanPutEquityTreePayoff, AmericanPutEquityTreeSpec,
+    )
+
+    spec = AmericanPutEquityTreeSpec("ABC", SPEC.expiry_date, 100., 100., 2.5, None, num_steps=n)
+    return AmericanPutEquityTreePayoff(replace(spec, **changes))
+
+
+def test_adapter_avoids_dense_build_and_matches_dividend_bumps(backend, monkeypatch):
+    def prices():
+        return [
+            _adapter(83, spot=spot).evaluate(replace(
+                MARKET, vol_surface=FlatVol(vol),
+                model_parameters={"underlier_carry_rates": {"ABC": .025}},
+            ))
+            for spot, vol in [(99., .2), (100., .2), (101., .2), (100., .199), (100., .201)]
+        ]
+
+    with monkeypatch.context() as patch:
+        patch.setenv("TRELLIS_DISABLE_NATIVE", "1")
+        expected = prices()
+    if backend:
+        monkeypatch.setattr(algebra.AnalyticalCalibration, "calibrate",
+                            lambda *a, **kw: pytest.fail("dense build"))
+    assert prices() == pytest.approx(expected, rel=0, abs=1e-11)
+    assert _adapter(3, expiry_date=MARKET.as_of, spot=90.).evaluate(MARKET) == 25.
+
+
+def test_scalar_request_can_still_observe_or_change_contract(backend, monkeypatch):
+    c = contract()
+    lat = algebra.build_lattice(
+        algebra.BINOMIAL_1F_TOPOLOGY, algebra.LOG_SPOT_MESH, "crr",
+        spot=100., rate=.05, dividend_yield=0., sigma=.2, maturity=1.,
+        n_steps=29, scalar_contract=c,
+    )
+    if backend:
+        assert not hasattr(lat, "_states")
+        monkeypatch.setattr(backend, "compact", lambda *a: pytest.fail("ineligible contract"))
+    dense = build()
+    changed = replace(c, control=replace(c.control, exercise_steps=(4, 20)))
+    assert algebra.price_on_lattice(lat, changed) == algebra.price_on_lattice(dense, changed)
+    assert algebra.value_on_lattice(lat, c, observation_steps=(0, 3)) == algebra.value_on_lattice(
+        dense, c, observation_steps=(0, 3))
+    monkeypatch.setenv("TRELLIS_DISABLE_NATIVE", "1")
+    assert algebra.price_on_lattice(lat, c) == algebra.price_on_lattice(dense, c)
+
+
+def test_agent_respects_custom_calibration_and_missing_backend(backend, monkeypatch):
+    original = algebra.CALIBRATION_STRATEGIES["none"]
+
+    class ZeroRoot:
+        def calibrate(self, *args, **kwargs):
+            assert "scalar_contract" not in kwargs
+            result = original.calibrate(*args, **kwargs)
+            result.lattice.set_discount(0, 0, 0.)
+            return result
+
+    with monkeypatch.context() as patch:
+        patch.setitem(algebra.CALIBRATION_STRATEGIES, "none", ZeroRoot())
+        assert _adapter(13).evaluate(MARKET) == 0.
+    monkeypatch.setattr(_native, "crr", None)
+    assert _adapter(13).evaluate(MARKET) == pytest.approx(
+        2.5 * algebra.price_on_lattice(build(13), contract()), abs=1e-11)
+
+
+@pytest.mark.parametrize("kind", ["call", "european", "bermudan", "custom", "cashflow", "jr"])
+def test_scalar_hint_cannot_expand_eligibility(backend, monkeypatch, kind):
+    c = eq.compile_vanilla_equity_contract_spec(
+        strike=100., option_type="call" if kind == "call" else "put",
+        exercise_style=kind if kind in {"bermudan", "european"} else "american",
+    )
+    if kind == "custom":
+        c = replace(c, control=replace(c.control, exercise_value_fn=lambda *args: 75.))
+    if kind == "cashflow":
+        c = replace(c, claim=replace(c.claim, node_cashflow_fn=lambda *args: .125))
+    if backend:
+        monkeypatch.setattr(backend, "compact", lambda *a: pytest.fail("unsupported compact call"))
+    lat = algebra.build_lattice(
+        algebra.BINOMIAL_1F_TOPOLOGY, algebra.LOG_SPOT_MESH, "jr" if kind == "jr" else "crr",
+        spot=100., rate=.05, sigma=.2, maturity=1., n_steps=19, scalar_contract=c,
+    )
+    assert isinstance(lat, algebra.RecombiningLattice)
+    assert algebra.price_on_lattice(lat, c) == pytest.approx(algebra.value_on_lattice(lat, c).root_value)

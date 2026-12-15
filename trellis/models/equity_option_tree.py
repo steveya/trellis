@@ -9,8 +9,6 @@ from typing import Protocol
 import numpy as raw_np
 import trellis.models.trees.algebra as lattice_algebra
 
-from trellis import _native
-from trellis.models.trees.lattice import _crr_factors
 from trellis.core.date_utils import year_fraction
 from trellis.core.types import DayCountConvention
 
@@ -142,25 +140,15 @@ def price_vanilla_equity_option_tree(
         return 0.0
 
     if (
-        _native.crr is not None and _native.enabled()
-        and type(model) is str and model.strip().lower() == "crr"
-        and lattice_algebra.LATTICE_MODEL_REGISTRY.get("crr") is lattice_algebra._STANDARD_CRR
-        and lattice_algebra.CALIBRATION_STRATEGIES.get("none") is lattice_algebra._STANDARD_ANALYTICAL
+        type(model) is str and model.strip().lower() == "crr"
         and resolved.exercise_style == "american" and resolved.option_type == "put"
-        and type(n_steps) is int and 0 < n_steps <= 100_000
-        and resolved.spot > 0 and resolved.sigma > 0
-        and raw_np.isfinite([resolved.spot, resolved.strike, resolved.rate,
-                             resolved.sigma, resolved.maturity]).all()
     ):
-        dt = resolved.maturity / n_steps
-        with raw_np.errstate(all="ignore"):
-            u, d, p = _crr_factors(resolved.sigma, dt, resolved.rate)
-            df = raw_np.exp(-resolved.rate * dt)
-            j = raw_np.arange(n_steps + 1)
-            up = resolved.spot * (u ** j)
-            down = d ** j
-        if 0 <= p <= 1 and raw_np.isfinite(df) and raw_np.isfinite(up[-1]) and down[-1] > 0:
-            return _native.crr.compact(resolved.strike, p, df, up, down)
+        price = lattice_algebra._ScalarCRR(
+            spot=resolved.spot, rate=resolved.rate, sigma=resolved.sigma,
+            maturity=resolved.maturity, n_steps=n_steps,
+        ).try_put(resolved.strike)
+        if price is not None:
+            return price
 
     lattice = build_vanilla_equity_lattice(
         spot=resolved.spot,
