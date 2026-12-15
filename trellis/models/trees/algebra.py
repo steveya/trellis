@@ -9,9 +9,11 @@ import warnings
 
 import numpy as raw_np
 
+from trellis import _native
 from trellis.models._numba import NUMBA_AVAILABLE
 from trellis.models.trees.lattice import (
     LatticeRollbackResult,
+    RecombiningLattice,
     lattice_backward_induction_result,
 )
 from trellis.models.trees.models import MODEL_REGISTRY as LEGACY_MODEL_REGISTRY
@@ -513,6 +515,8 @@ LATTICE_MODEL_REGISTRY: dict[str, LatticeModelSpec] = {
     "correlated_gbm_2f": _two_factor_equity_model_spec(),
 }
 
+
+_STANDARD_CRR = LATTICE_MODEL_REGISTRY["crr"]
 
 TERM_STRUCTURE_TARGET = TermStructureTarget
 NO_CALIBRATION_TARGET = NoCalibrationTarget
@@ -1048,10 +1052,42 @@ def value_on_lattice(
     )
 
 
+@dataclass(frozen=True)
+class _AmericanPut:
+    """Exact built-in payoff identity for both terminal and exercise callbacks."""
+
+    strike: float
+
+    def __call__(self, step, node, lattice, obs):
+        return max(self.strike - float(obs["spot"]), 0.0)
+
+
 def price_on_lattice(lattice, contract: LatticeContractSpec) -> float:
     """Price a compiled lattice contract on a built lattice."""
     claim = contract.claim
     control = contract.control
+
+    if (
+        _native.crr is not None and _native.enabled()
+        and type(claim.terminal_payoff) is _AmericanPut
+        and control is not None and control.objective == "holder_max"
+        and not control.exercise_steps and control.exercise_value_fn is claim.terminal_payoff
+        and claim.node_cashflow_fn is None and claim.edge_cashflow_fn is None
+        and contract.overlay is None and contract.timeline is None
+        and type(lattice) is RecombiningLattice
+        and getattr(lattice, "_lattice_model_spec", None) is _STANDARD_CRR
+        and lattice.state_dim == 1 and lattice.branching == 2
+        and 0 < lattice.n_steps <= 100_000
+        and "get_state" not in vars(lattice) and "n_nodes" not in vars(lattice)
+        and all(type(a) is raw_np.ndarray and a.dtype == raw_np.float64
+                and a.flags.c_contiguous and a.flags.aligned
+                for a in (lattice._states, lattice._discounts, lattice._probs))
+        and lattice._states.shape == (lattice.n_steps + 1, lattice.n_steps + 1, 1)
+    ):
+        price = _native.crr.dense(claim.terminal_payoff.strike, lattice._states[:, :, 0],
+                                  lattice._discounts, lattice._probs)
+        lattice._lattice_last_pricing_path = "fast_obstacle_cpp"
+        return price
 
     def _set_path(path: str) -> None:
         lattice._lattice_last_pricing_path = path
@@ -1235,6 +1271,10 @@ def compile_lattice_recipe(recipe: LatticeRecipe) -> tuple[LatticeTopologySpec, 
         claim = _compile_vanilla_option_claim(recipe.claim_params)
     else:
         raise ValueError(f"Unsupported lattice claim kind {recipe.claim_kind!r}")
+
+    if (recipe.control_kind == "american" and recipe.model_family == "crr"
+            and str(recipe.claim_params.get("option_type", "call")).strip().lower() == "put"):
+        claim = replace(claim, terminal_payoff=_AmericanPut(float(recipe.claim_params["strike"])))
 
     default_exercise_value = None
     if recipe.control_kind in {"american", "bermudan", "holder_max"}:
