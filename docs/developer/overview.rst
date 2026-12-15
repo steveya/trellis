@@ -683,10 +683,19 @@ repository root, run the following in the project environment.
    TRELLIS_BUILD_NATIVE=1 python3 -m pytest tests/test_models/test_pde/test_native_adi.py -q
    python3 -m scripts.benchmark_native_crr
    python3 -m scripts.benchmark_native_adi
+   python3 -m scripts.benchmark_agent_crr --steps 500
 
-Both benchmarks check price parity, warm each case and report seven samples
-in milliseconds. The CRR benchmark times the scalar and primitive-composed
-routes separately. The ADI benchmark includes the public result wrapper and
+The two native benchmarks check price parity and report seven warm samples
+in milliseconds. The CRR benchmark includes an explicit dense build. The ADI benchmark includes the public result wrapper and
 compares to vectorized NumPy using the same grid and boundaries.
+
+The agent CRR benchmark separately times the checked-in American put adapter
+and a freshly generated deterministic tree. Each case reports nine warm
+samples. Generation is outside the timer. Compare the resolution, compilation,
+dense allocation and rollback timings to locate overhead. The emitter passes
+``scalar_contract=contract`` to the existing builder, preserving the required
+lattice primitives for both the configurable and fixed 2,000-step targets.
+Previously generated modules without the hint continue to build dense trees.
+
 Set ``TRELLIS_DISABLE_NATIVE=1`` to force reference execution at runtime.
 The extensions do single-threaded scalar pricing with the GIL held.
