@@ -40,18 +40,21 @@ legacy baseline remains an incompleteness inventory, never permission to price.
 | 10 | `QUA-1247` | In Progress | Six authored pricing/analytics contracts and an exact T82 hold replace seven title-derived bootstraps |
 | 10.1 | `QUA-1255` | Done | T02/T17 receive authored callable pricing fixtures |
 | 10.2 | `QUA-1260` | Done | Date-preserving parallel curve shifts support the authored callable fixture |
-| 10.3 | `QUA-1258` | Backlog | T89 receives an authored same-payoff, constant-zero-OAS duration comparison; prerequisites are Done |
+| 10.3 | `QUA-1258` | In Progress | T89 receives an authored same-payoff, constant-zero-OAS duration comparison; prerequisites are Done |
 | 10.4 | `QUA-1262` | In Progress | T82 receives an exact proof hold listing missing analytics inputs, with zero execution attempts |
-| 10.5 | `QUA-1254` | In Progress | T73 receives an authored payer swap-NPV exercise-value proof, without settlement-lifecycle claims |
+| 10.5 | `QUA-1254` | Done | T73 values the positive payer swap NPV at exercise and discounts it to valuation |
 | 10.6 | `QUA-1256` | In Progress | E22 receives an authored cap-strip contract with independent lognormal forward-marginal MC |
 | 10.7 | `QUA-1257` | Done | T102 receives an authored terminal-basket contract |
-| 10.8 | `QUA-1259` | Backlog | Remove obsolete pricing bootstraps; blocked by QUA-1254/1256/1258/1262 |
+| 10.8 | `QUA-1259` | Backlog | Remove obsolete pricing bootstraps after QUA-1256, QUA-1258 and QUA-1262 |
 | 11 | `QUA-1261` | Backlog | Preserve authored market state in generic OAS solving; separate from T89's zero-OAS identity |
 | 12 | `QUA-1263` | Backlog | Report exercised pricing seeds truthfully for the remaining authored stochastic tasks |
-| 13 | `QUA-1251` | Backlog | Reusable variable-coupon callable-bond primitive; QUA-1248 prerequisite is Done |
-| 14 | `QUA-1252` | Backlog | Remove implicit 5% comparison tolerance after QUA-1247 closes |
+| 13 | `QUA-1264` | Backlog | Shared comparisons reject invalid numeric/status/unit evidence beyond T89's bounded profile |
+| 14 | `QUA-1265` | Backlog | Governed holds cannot bypass admission through removed or spoofed provenance |
+| 15 | `QUA-1251` | Backlog | Reusable variable-coupon callable-bond primitive; QUA-1248 prerequisite is Done |
+| 16 | `QUA-1252` | Backlog | Remove implicit 5% comparison tolerance after QUA-1247 closes |
 
-Linear is the source of truth; table states were reconciled on 2026-09-13.
+Linear is the source of truth. The last full reconciliation was on 2026-09-13.
+The T73 status and active QUA-1259 blockers were checked on 2026-12-14.
 Completed upstream tickets may remain in Linear's dependency history and are
 not active blockers. Parallel work must use isolated branches/worktrees; merged
 manifest changes require a freshly reviewed combined baseline fingerprint.
@@ -71,12 +74,17 @@ The dated curve retains its conventions under parallel flat-rate shifts; this
 does not add bucket shocks, calibration, callable autodiff Greeks, or an OAS
 solver repair. Its user and quant documentation shipped with the implementation.
 
-`QUA-1254` and `QUA-1256` remain open while their PR reviews and final gates
-complete. Black76 in T73 is tree-normalized, not an independent volatility
-oracle; E22's comparator samples independent forward marginals, not a
-Hull-White short-rate path. T82's planned outcome is a non-executing hold rather
-than an invented analytics fixture. T89's duration comparison is a same-model identity, not
-independent numerical accuracy evidence.
+`QUA-1254` merged in [PR #894](https://github.com/steveya/trellis/pull/894)
+as `f4e947839`. The strict offline T73 replay required no generation attempts.
+The seeded Monte Carlo result differed from the Hull-White tree by 1.1651%
+against a 3% tolerance. Black76 is normalized to that tree, so the comparison
+provides no independent volatility check. The proof covers exercise value only
+and excludes settlement and delivery. Required PR checks and the local release
+gate passed. T38 replay was unsupported and both drift checkpoints were absent.
+
+E22 and T89 remain in draft review. E22 samples independent lognormal forward
+marginals. T89 compares two duration calculations for the same payoff and
+model at zero OAS. T82 still requires an explicit hold with zero attempts.
 
 `QUA-1247` closes only after six exact authored pricing/analytics replays,
 the T82 zero-attempt hold, the preserved T09 block, bootstrap reachability
@@ -84,6 +92,9 @@ cleanup, and the release gate pass. Its merged-state cleanup/refactoring and
 official quant/developer/user documentation maintenance are required closeout
 work. Generic OAS market-state repair (`QUA-1261`) and remaining seed provenance
 repair (`QUA-1263`) stay independently tracked under `QUA-1241`.
+Review also exposed shared comparison-output validation (`QUA-1264`) and
+mutable-provenance admission (`QUA-1265`) gaps. The bounded T89 output checks
+and T82/T89 reserved-ID guards do not close those general follow-ons.
 
 ## QUA-1242 implementation contract
 

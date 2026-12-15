@@ -1,8 +1,8 @@
 version: 1
 manifest: TASKS_PROOF_LEGACY.yaml
-issue_count: 586
-issue_digest: fe69e77b4f3804741c12d59f384608ec4fd5861ce507640902e763b46e6b7f4c
-task_fingerprint: 5c556d9a0f00b65ffbcc405aef606c35ab95f0a0c3ad243035d31d2542e2ffaf
+issue_count: 581
+issue_digest: a49dcb319ccb170deccfeb187a580af8971964df24ecf53343baa13d0622f542
+task_fingerprint: d143c9556e83ab314b295c6297ec346106f0fcfb41ed6a5b7a690ffe9f716f44
 policy: exact_issue_identity_and_task_content
 note: >-
   This baseline freezes known contract incompleteness in the retained legacy

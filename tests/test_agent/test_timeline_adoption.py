@@ -163,6 +163,33 @@ def test_agent_cap_preserves_shifted_black_terms_after_execution_migration():
     assert agent_price == pytest.approx(reference_price)
 
 
+@pytest.mark.parametrize("generated", [False, True])
+def test_swaption_spec_keeps_positional_index_and_direction(generated):
+    from dataclasses import fields
+    from trellis.agent.executor import _generate_skeleton
+    from trellis.agent.planner import STATIC_SPECS
+
+    schema = STATIC_SPECS["swaption"]
+    spec_type = SwaptionSpec
+    if generated:
+        namespace = {}
+        exec(_generate_skeleton(schema, "European payer swaption"), namespace)
+        spec_type = namespace["SwaptionSpec"]
+    expiry = date(2025, 11, 15)
+    spec = spec_type(
+        1_000_000, 0.04, expiry, expiry, date(2030, 11, 15),
+        Frequency.SEMI_ANNUAL, DayCountConvention.ACT_360, "USD-SOFR-3M", False,
+    )
+    assert (spec.rate_index, spec.is_payer) == ("USD-SOFR-3M", False)
+    assert [f.name for f in fields(spec)] == [f.name for f in schema.fields]
+    assert (spec.float_frequency, spec.float_day_count, spec.model_time_day_count) == (None,) * 3
+    explicit = replace(
+        spec, float_frequency=Frequency.QUARTERLY, float_day_count=DayCountConvention.ACT_360,
+        model_time_day_count=DayCountConvention.THIRTY_360,
+    )
+    assert SwaptionPayoff(explicit).evaluate(_market_state()) > 0
+
+
 def test_agent_swaption_matches_swaption_terms_formula_after_timeline_migration():
     spec = SwaptionSpec(
         notional=2_000_000,
