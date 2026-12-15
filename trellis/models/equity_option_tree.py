@@ -139,6 +139,17 @@ def price_vanilla_equity_option_tree(
     if resolved.maturity <= 0.0:
         return 0.0
 
+    if (
+        type(model) is str and model.strip().lower() == "crr"
+        and resolved.exercise_style == "american" and resolved.option_type == "put"
+    ):
+        price = lattice_algebra._ScalarCRR(
+            spot=resolved.spot, rate=resolved.rate, sigma=resolved.sigma,
+            maturity=resolved.maturity, n_steps=n_steps,
+        ).try_put(resolved.strike)
+        if price is not None:
+            return price
+
     lattice = build_vanilla_equity_lattice(
         spot=resolved.spot,
         rate=resolved.rate,

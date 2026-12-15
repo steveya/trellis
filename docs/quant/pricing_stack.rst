@@ -761,7 +761,13 @@ The first migrated vanilla cases now use that boundary directly:
   scalar or the ADI input resolver. The variance grid uses a CIR
   moment-dispersion upper bound, so high-vol-of-vol Heston fixtures keep useful
   resolution around ``v0`` instead of spreading the grid out to an artificial
-  ``v0 + xi * sqrt(T)`` scale.
+  ``v0 + xi * sqrt(T)`` scale. When available, the C++ backend batches the
+  directional solves, reuses Thomas factors within each call and evaluates
+  the mixed derivative at the current time level. Python still constructs
+  the grids, terminal and spot boundary values and interpolates the final
+  grid. The original scalar sweeps handle grids over one million cells,
+  more than 100,000 time steps, singular factors and nonfinite native output.
+  The native path supplies no new autograd rule.
 - Heston calibration now has a bounded problem-IR adapter for single-expiry
   implied-vol smiles. Pricing routes consume explicit Heston model parameters
   from task specs, market state, synthetic fixtures, or recorded calibration
@@ -1340,6 +1346,48 @@ typed schedule state now carries admissibility directly. Structural
 caplet/floorlet strips no longer get rejected as generic ``automatic`` event
 routes when the lowered family IR is already the checked analytical strip
 surface.
+
+The authored E22 cap-strip proof uses the existing
+``price_rate_cap_floor_strip_analytical`` and
+``price_rate_cap_floor_strip_monte_carlo`` kernels. Both sum the same twenty
+quarterly caplets on USD 1,000,000 at a 4% strike, from 2025-02-15 through
+2030-02-15. The contract authors every accrual boundary, fixing date and
+payment date. Fixings occur at accrual start, payments at accrual end,
+with zero lag and unadjusted dates; ACT/360 measures accrual and ACT/365
+measures option expiry. Both date-aware curves use the separately authored
+ACT/ACT ISDA clock for discount factors and projected forwards. The named ``usd_rates_smile``
+scenario supplies 4% OIS discounting, a 4.25% SOFR-3M forecast curve and
+20% Black forward volatility, valued on 2024-11-15.
+
+The Monte Carlo leg samples each caplet's lognormal forward marginal with
+100,000 antithetic samples and seed 42. It uses the same forward, fixing
+expiry, accrual, payment discount and Black volatility as the analytical
+leg. The 0.5% tolerance is a relative error in holder present value. This
+proof does not simulate a short-rate path or assert a joint model for
+caplet forwards; cross-caplet dependence is unnecessary for this linear
+sum of individual option expectations. The compiler's Monte Carlo family IR
+records scalar forward rates, exact lognormal antithetic sampling, and
+independent period-payment-forward expectations, not Hull-White/OU dynamics.
+Ordinary Monte Carlo route admission permits this existing cap/floor helper
+profile only when the product, state, process, fixing-marginal storage,
+cashflow reducer and payment-forward measure agree. Declaring these route
+capabilities does not enable a general joint-forward model; incompatible
+profiles and calibration requests block before generation.
+The proof does not validate calibration,
+shifted/normal volatility, seasoned fixings or production holiday rules.
+
+The Monte Carlo helper takes curves and Black volatility from the bound
+market. It uses the authored path count and seed. Admission rejects explicit
+short-rate dynamics, time steps, direct curve or volatility overrides, collar
+direction and analytical smile controls, even when their values are zero or null.
+Plain caps and floors use a single strike. The route also rejects separate
+collar strikes and callable terms before generation.
+
+An optional ``model_time_day_count="ACT/365"`` asserts the existing fixing
+clock. Explicit periods and date-aware curves use ACT/365 for model times
+independently of coupon accrual. When both curves use times and the helper
+infers the schedule, the timeline uses the accrual convention. In that case
+the assertion succeeds only for ACT/365. Omitting it preserves legacy pricing.
 
 Below those public callable wrappers, the reusable coupon/event/control layer
 now lives in ``trellis.models.short_rate_fixed_income``. Coupon schedule

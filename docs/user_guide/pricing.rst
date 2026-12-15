@@ -771,6 +771,37 @@ lanes consume the same declared contract, and the task carries its own 2%
 comparison tolerance. Trellis does not infer those terms from the task title;
 missing, extra, or changed fields are rejected before pricing.
 
+E22 is an authored USD cap-strip example. It fixes the notional, strike,
+all quarterly accrual/fixing/payment dates, date conventions, named forecast
+and discount curves, Black volatility, sample count and random seed.
+Its analytical reference is the discounted Black caplet sum; its Monte
+Carlo comparison samples the same lognormal caplet forwards and allows
+0.5% relative price error. Both outputs are USD holder present values in
+currency amounts, and those output terms are included in the build request.
+This is a forward-marginal pricing proof, so it
+does not establish short-rate path simulation or general cap-market
+calibration support. The manifest fails admission if its required terms
+or controls are missing or changed.
+
+For a plain Monte Carlo cap or floor request, supply one ``strike`` and omit
+``cap_strike``, ``floor_strike``, ``call_price``, ``call_strike``,
+``exercise_dates`` and ``call_dates``. Even null or empty declarations of
+those terms block this route before pricing code is generated.
+If you include ``cap_floor`` or ``instrument_class`` in the terms, use the
+exact product name (``cap`` or ``floor``). You can omit both aliases.
+
+For cap/floor Monte Carlo, ``model_time_day_count="ACT/365"`` asks Trellis
+to check the clock it uses for option times. The check leaves dates and rates
+unchanged. With time-only curves and an inferred schedule, the accrual
+convention must also be ACT/365 to pass. Omit this optional check to retain
+the existing inferred schedule behavior.
+
+Generated cap, floor and strip Monte Carlo specs default to 20,000 samples
+per caplet and seed 42. You can set ``n_paths`` and ``seed`` explicitly.
+Use a positive integer sample count and an integer seed from 0 through
+4,294,967,295 inclusive. Boolean and fractional values are rejected.
+The E22 proof specifies 100,000 samples per caplet.
+
 They also now carry compiler-emitted lane obligations. In practice that means
 the build loop sees the computational lane first (analytical, lattice, Monte
 Carlo, PDE, and so on), the timeline and market bindings that lane requires,
@@ -2244,3 +2275,13 @@ If required market data is missing, you get a helpful error:
    MissingCapabilityError: Missing market data: ['black_vol_surface']
      Missing market data: 'black_vol_surface' — Black (lognormal) implied volatility surface.
        How to provide: Session(vol_surface=FlatVol(0.20))
+
+Optional compiled pricing
+-------------------------
+
+A build with the optional C++ extension automatically accelerates standard
+CRR American puts and European Heston ADI pricing. The checked-in American
+put adapter and newly generated deterministic tree adapters can use compact
+storage for scalar prices. Existing saved adapters that build a full lattice
+remain valid. Keep using the same specifications, market inputs and methods. Set ``TRELLIS_DISABLE_NATIVE=1`` to compare with the Python
+implementation. An installation without the extension uses Python.

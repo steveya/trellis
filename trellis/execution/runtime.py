@@ -409,6 +409,7 @@ def _price_period_rate_option_strip(
         for key in (
             "n_paths",
             "seed",
+            "model_time_day_count",
             "n_steps",
             "mean_reversion",
             "sigma",

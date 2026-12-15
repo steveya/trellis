@@ -32,6 +32,9 @@ def build_period_rate_option_execution_payoff(
         for key in (
             "calendar_name",
             "business_day_adjustment",
+            "n_paths",
+            "seed",
+            "model_time_day_count",
             "model",
             "shift",
             "sabr",

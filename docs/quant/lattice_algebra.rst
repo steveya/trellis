@@ -779,3 +779,37 @@ References
 - Kirkby, Dang & Nguyen (2020), *A General CTMC Approximation for
   Multi-Asset Option Pricing*
 - See ``trellis_lattice_algebra_design.md`` for full reference list
+
+American put rollback
+---------------------
+
+The optional C++ kernel prices an unrestricted one-factor CRR American put.
+At each node it takes the larger of discounted continuation and intrinsic
+value, including at the root. The scalar helper and eligible compiled
+recipes compute powers of the up and down multipliers once and store two
+value rows. This takes linear space and quadratic work in the step count.
+The agent resolves the dividend yield, uses the rate less that yield for
+the CRR probabilities and discounts at the full rate. The adapter retains
+responsibility for expiry and notional.
+
+For a scalar result, pass the compiled contract to the builder and pricer.
+
+.. code-block:: python
+
+   topology, mesh, model, contract = compile_lattice_recipe(recipe)
+   lattice = build_lattice(
+       topology, mesh, model, scalar_contract=contract,
+       spot=spot, rate=rate, dividend_yield=dividend_yield,
+       sigma=sigma, maturity=maturity, n_steps=n_steps,
+   )
+   price = price_on_lattice(lattice, contract)
+
+The optional hint permits an immutable representation for a standard
+American put with the built-in CRR model and calibration. The pricer checks
+the actual contract again. A changed control or a request for observations
+materializes the full lattice. Scheduled exercise, callbacks, overlays and
+other models retain ordinary pricing. No new derivative rule is introduced.
+
+Omit the hint to access or modify nodes. This always preserves the ordinary
+lattice and its quadratic storage. Dense rollback uses the supplied states,
+discounts and transition probabilities, including edits.

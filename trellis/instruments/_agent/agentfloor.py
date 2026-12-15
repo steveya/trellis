@@ -34,6 +34,9 @@ Implementation target: black76_cap."""
     frequency: Frequency = Frequency.QUARTERLY
     day_count: DayCountConvention = DayCountConvention.ACT_360
     rate_index: str | None = None
+    n_paths: int = 20_000
+    seed: int = 42
+    model_time_day_count: str | None = None
 
 
 class AgentFloorPayoff:

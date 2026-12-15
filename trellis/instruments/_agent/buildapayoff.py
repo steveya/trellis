@@ -86,6 +86,7 @@ Comparison targets: rate_tree (rate_tree)."""
             topology,
             mesh,
             model,
+            scalar_contract=contract,
             spot=resolved.spot,
             rate=resolved.rate,
             dividend_yield=resolved.dividend_yield,

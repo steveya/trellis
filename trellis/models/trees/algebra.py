@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from math import exp, log, sqrt
+from math import exp, isfinite, log, sqrt
 from typing import Any, Callable, Iterable, Mapping, Protocol
 import warnings
 
 import numpy as raw_np
 
+from trellis import _native
 from trellis.models._numba import NUMBA_AVAILABLE
 from trellis.models.trees.lattice import (
     LatticeRollbackResult,
+    RecombiningLattice,
+    _crr_factors,
     lattice_backward_induction_result,
 )
 from trellis.models.trees.models import MODEL_REGISTRY as LEGACY_MODEL_REGISTRY
@@ -514,6 +517,8 @@ LATTICE_MODEL_REGISTRY: dict[str, LatticeModelSpec] = {
 }
 
 
+_STANDARD_CRR = LATTICE_MODEL_REGISTRY["crr"]
+
 TERM_STRUCTURE_TARGET = TermStructureTarget
 NO_CALIBRATION_TARGET = NoCalibrationTarget
 
@@ -789,6 +794,9 @@ CALIBRATION_STRATEGIES: dict[str, CalibrationStrategy] = {
 }
 
 
+_STANDARD_ANALYTICAL = CALIBRATION_STRATEGIES["none"]
+
+
 def _attach_lattice_metadata(lattice, *, topology: LatticeTopologySpec, mesh: LatticeMeshSpec, model: LatticeModelSpec, calibration_target: object | None, diagnostics: CalibrationDiagnostics) -> None:
     lattice._lattice_topology_spec = topology
     lattice._lattice_mesh_spec = mesh
@@ -797,14 +805,64 @@ def _attach_lattice_metadata(lattice, *, topology: LatticeTopologySpec, mesh: La
     lattice._lattice_calibration_diagnostics = diagnostics
 
 
+@dataclass(frozen=True)
+class _ScalarCRR:
+    """Homogeneous inputs for one-shot rollback, without mutable node arrays."""
+
+    spot: float
+    rate: float
+    sigma: float
+    maturity: float
+    n_steps: int
+    dividend_yield: float = 0.0
+
+    def try_put(self, strike: float) -> float | None:
+        if not (
+            _native.crr is not None and _native.enabled()
+            and LATTICE_MODEL_REGISTRY.get("crr") is _STANDARD_CRR
+            and CALIBRATION_STRATEGIES.get("none") is _STANDARD_ANALYTICAL
+            and type(self.n_steps) is int and 0 < self.n_steps <= 100_000
+            and self.spot > 0 and self.sigma > 0 and self.maturity > 0
+            and all(map(isfinite, (self.spot, strike, self.rate, self.dividend_yield,
+                                  self.sigma, self.maturity)))
+        ):
+            return None
+        dt = self.maturity / self.n_steps
+        with raw_np.errstate(all="ignore"):
+            u, d, p = _crr_factors(self.sigma, dt, self.rate - self.dividend_yield)
+            df = raw_np.exp(-self.rate * dt)
+            j = raw_np.arange(self.n_steps + 1)
+            up = self.spot * (u ** j)
+            down = d ** j
+        if 0 <= p <= 1 and isfinite(df) and isfinite(up[-1]) and down[-1] > 0:
+            return _native.crr.compact(strike, p, df, up, down)
+        return None
+
+    def materialize(self):
+        # Only the built-in strategy can create this record. Later registry
+        # replacements apply to new builds, never to this existing lattice.
+        return _calibrate_lattice(
+            _STANDARD_ANALYTICAL, BINOMIAL_1F_TOPOLOGY, LOG_SPOT_MESH, _STANDARD_CRR, None,
+            spot=self.spot, rate=self.rate, sigma=self.sigma, maturity=self.maturity,
+            n_steps=self.n_steps, dividend_yield=self.dividend_yield,
+        )
+
+
 def build_lattice(
     topology: LatticeTopologySpec,
     mesh: LatticeMeshSpec,
     model: LatticeModelSpec | object,
     calibration_target: object | None = None,
+    *,
+    scalar_contract: LatticeContractSpec | None = None,
     **params,
 ):
-    """Build and calibrate a lattice through the generalized API."""
+    """Build a mutable lattice unless explicitly requesting scalar evaluation.
+
+    Pass the compiled contract as scalar_contract only for direct use with
+    price_on_lattice. Eligible CRR puts may return an immutable input record.
+    Omit this hint when reading or editing nodes.
+    """
     topology = _lookup_spec(topology, TOPOLOGY_REGISTRY, "topology")
     mesh = _lookup_spec(mesh, MESH_REGISTRY, "mesh")
     if isinstance(model, str):
@@ -828,6 +886,27 @@ def build_lattice(
     if strategy is None:
         raise ValueError(f"Unsupported lattice calibration strategy {model.calibration_strategy!r}")
 
+    if (
+        scalar_contract is not None and _standard_american_put(scalar_contract)
+        and _native.crr is not None and _native.enabled()
+        and topology is BINOMIAL_1F_TOPOLOGY and mesh is LOG_SPOT_MESH
+        and model is _STANDARD_CRR and strategy is _STANDARD_ANALYTICAL
+        and calibration_target is None
+        and params.keys() - {"dividend_yield"} == {"spot", "rate", "sigma", "maturity", "n_steps"}
+        and type(params["n_steps"]) is int and 0 < params["n_steps"] <= 100_000
+        and all(type(x) in (float, int) for x in params.values())
+    ):
+        # Match AnalyticalCalibration's scalar conversions before computing carry.
+        return _ScalarCRR(
+            spot=float(params["spot"]), rate=float(params["rate"]), sigma=float(params["sigma"]),
+            maturity=float(params["maturity"]), n_steps=params["n_steps"],
+            dividend_yield=float(params.get("dividend_yield", 0.0)),
+        )
+
+    return _calibrate_lattice(strategy, topology, mesh, model, calibration_target, **params)
+
+
+def _calibrate_lattice(strategy, topology, mesh, model, calibration_target, /, **params):
     result = strategy.calibrate(topology, mesh, model, calibration_target, **params)
     _attach_lattice_metadata(
         result.lattice,
@@ -980,6 +1059,8 @@ def value_on_lattice(
     Overlay, edge-cashflow, and multidimensional contracts remain available
     through scalar ``price_on_lattice(...)`` but are not admitted here.
     """
+    if isinstance(lattice, _ScalarCRR):
+        lattice = lattice.materialize()
     claim = contract.claim
     control = contract.control
     if contract.overlay is not None:
@@ -1048,10 +1129,58 @@ def value_on_lattice(
     )
 
 
+@dataclass(frozen=True)
+class _AmericanPut:
+    """Exact built-in payoff identity for both terminal and exercise callbacks."""
+
+    strike: float
+
+    def __call__(self, step, node, lattice, obs):
+        return max(self.strike - float(obs["spot"]), 0.0)
+
+
+def _standard_american_put(contract: LatticeContractSpec) -> bool:
+    claim = contract.claim
+    control = contract.control
+    return (
+        type(claim.terminal_payoff) is _AmericanPut
+        and control is not None and control.objective == "holder_max"
+        and not control.exercise_steps and control.exercise_value_fn is claim.terminal_payoff
+        and claim.node_cashflow_fn is None and claim.edge_cashflow_fn is None
+        and contract.overlay is None and contract.timeline is None
+    )
+
+
 def price_on_lattice(lattice, contract: LatticeContractSpec) -> float:
     """Price a compiled lattice contract on a built lattice."""
     claim = contract.claim
     control = contract.control
+    if isinstance(lattice, _ScalarCRR):
+        # The caller can supply a different contract or disable native execution
+        # between build and price. Never infer exercise rights from the hint.
+        if _standard_american_put(contract):
+            price = lattice.try_put(claim.terminal_payoff.strike)
+            if price is not None:
+                return price
+        lattice = lattice.materialize()
+
+    if (
+        _native.crr is not None and _native.enabled()
+        and _standard_american_put(contract)
+        and type(lattice) is RecombiningLattice
+        and getattr(lattice, "_lattice_model_spec", None) is _STANDARD_CRR
+        and lattice.state_dim == 1 and lattice.branching == 2
+        and 0 < lattice.n_steps <= 100_000
+        and "get_state" not in vars(lattice) and "n_nodes" not in vars(lattice)
+        and all(type(a) is raw_np.ndarray and a.dtype == raw_np.float64
+                and a.flags.c_contiguous and a.flags.aligned
+                for a in (lattice._states, lattice._discounts, lattice._probs))
+        and lattice._states.shape == (lattice.n_steps + 1, lattice.n_steps + 1, 1)
+    ):
+        price = _native.crr.dense(claim.terminal_payoff.strike, lattice._states[:, :, 0],
+                                  lattice._discounts, lattice._probs)
+        lattice._lattice_last_pricing_path = "fast_obstacle_cpp"
+        return price
 
     def _set_path(path: str) -> None:
         lattice._lattice_last_pricing_path = path
@@ -1235,6 +1364,10 @@ def compile_lattice_recipe(recipe: LatticeRecipe) -> tuple[LatticeTopologySpec, 
         claim = _compile_vanilla_option_claim(recipe.claim_params)
     else:
         raise ValueError(f"Unsupported lattice claim kind {recipe.claim_kind!r}")
+
+    if (recipe.control_kind == "american" and recipe.model_family == "crr"
+            and str(recipe.claim_params.get("option_type", "call")).strip().lower() == "put"):
+        claim = replace(claim, terminal_payoff=_AmericanPut(float(recipe.claim_params["strike"])))
 
     default_exercise_value = None
     if recipe.control_kind in {"american", "bermudan", "holder_max"}:
