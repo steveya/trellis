@@ -263,6 +263,12 @@ single-schedule forward-times-accrual behavior is retained even for non-additive
 benchmark requests such as F006, independently of any comparison-model
 parameter set.
 
+The generated and checked-in European ``SwaptionSpec`` constructors retain
+the original positional arguments through ``rate_index`` and ``is_payer``.
+The optional leg conventions, model clock and numerical controls follow
+those arguments. Use keywords for these additional fields. Each pricing
+method reads only the controls relevant to its calculation.
+
 It does not substitute an equity GBM process. The product-level
 ``price_swaption_monte_carlo(...)`` and
 ``resolve_swaption_monte_carlo_problem(...)`` APIs remain compatibility and
