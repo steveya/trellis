@@ -43,9 +43,9 @@ legacy baseline remains an incompleteness inventory, never permission to price.
 | 10.3 | `QUA-1258` | In Progress | T89 receives an authored same-payoff, constant-zero-OAS duration comparison; prerequisites are Done |
 | 10.4 | `QUA-1262` | In Progress | T82 receives an exact proof hold listing missing analytics inputs, with zero execution attempts |
 | 10.5 | `QUA-1254` | Done | T73 values the positive payer swap NPV at exercise and discounts it to valuation |
-| 10.6 | `QUA-1256` | In Progress | E22 receives an authored cap-strip contract with independent lognormal forward-marginal MC |
+| 10.6 | `QUA-1256` | Done | E22 compares Black caplets with seeded Monte Carlo sampling of independent lognormal forward marginals |
 | 10.7 | `QUA-1257` | Done | T102 receives an authored terminal-basket contract |
-| 10.8 | `QUA-1259` | Backlog | Remove obsolete pricing bootstraps after QUA-1256, QUA-1258 and QUA-1262 |
+| 10.8 | `QUA-1259` | Backlog | Remove obsolete pricing bootstraps after QUA-1258 and QUA-1262 |
 | 11 | `QUA-1261` | Backlog | Preserve authored market state in generic OAS solving; separate from T89's zero-OAS identity |
 | 12 | `QUA-1263` | Backlog | Report exercised pricing seeds truthfully for the remaining authored stochastic tasks |
 | 13 | `QUA-1264` | Backlog | Shared comparisons reject invalid numeric/status/unit evidence beyond T89's bounded profile |
@@ -54,7 +54,7 @@ legacy baseline remains an incompleteness inventory, never permission to price.
 | 16 | `QUA-1252` | Backlog | Remove implicit 5% comparison tolerance after QUA-1247 closes |
 
 Linear is the source of truth. The last full reconciliation was on 2026-09-13.
-The T73 status and active QUA-1259 blockers were checked on 2026-12-14.
+The E22 status and active QUA-1259 blockers were checked on 2026-12-15.
 Completed upstream tickets may remain in Linear's dependency history and are
 not active blockers. Parallel work must use isolated branches/worktrees; merged
 manifest changes require a freshly reviewed combined baseline fingerprint.
@@ -82,9 +82,13 @@ provides no independent volatility check. The proof covers exercise value only
 and excludes settlement and delivery. Required PR checks and the local release
 gate passed. T38 replay was unsupported and both drift checkpoints were absent.
 
-E22 and T89 remain in draft review. E22 samples independent lognormal forward
-marginals. T89 compares two duration calculations for the same payoff and
-model at zero OAS. T82 still requires an explicit hold with zero attempts.
+`QUA-1256` merged in [PR #896](https://github.com/steveya/trellis/pull/896)
+as `be7d1e66b`. E22 compares the Black caplet sum with a seeded estimate
+using independent lognormal forward marginals. The strict offline replay
+differed by 0.0267% against a 0.5% tolerance. The plain cap and floor route
+rejects contradictory instrument aliases and callable or collar terms.
+
+T89 remains in draft review. T82 still requires an explicit hold with zero attempts.
 
 `QUA-1247` closes only after six exact authored pricing/analytics replays,
 the T82 zero-attempt hold, the preserved T09 block, bootstrap reachability
