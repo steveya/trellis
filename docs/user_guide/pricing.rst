@@ -1315,6 +1315,10 @@ remains a separate USD output. Equal prices cannot substitute for a missing or
 failed duration. This is an internal consistency check, not independent
 validation, market-price OAS calibration, or a callable Vega claim.
 
+The duration results remain usable as floats. Inspect their ``metadata``
+for the measure name, units, status, actual bump and anchor price. T89
+requires this evidence from each measure, even when the numbers agree.
+
 Some retained rows are intentionally executable only as certified honest
 blocks. For example, T09 asks for a step-up callable bond without supplying the
 dated coupon schedule, while the checked callable-bond routes currently accept

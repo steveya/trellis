@@ -173,6 +173,15 @@ def test_t89_fresh_offline_run_requires_duration_and_authored_tree_controls(monk
         assert report["outputs"][target]["price"] == pytest.approx(96.8252972854, abs=1e-7)
         assert report["outputs"][target]["effective_duration"] == pytest.approx(5.533555119264439, abs=1e-8)
         assert report["output_metadata"][target]["effective_duration"]["bump_bps"] == 25.0
+        metadata = report["output_metadata"][target]["effective_duration"]
+        assert metadata["measure"] == task["cross_validate"]["analytics_contract"]["measures"][target]
+        assert metadata["unit"] == metadata["output_unit"] == "years"
+        assert metadata["status"] == "passed"
+        assert metadata["resolved_derivative_method"] == "parallel_curve_bump"
+        assert metadata["anchor_price"] == pytest.approx(96.82529728539951)
+        if target == "oas_bump_duration":
+            assert "market_price" in metadata and metadata["market_price"] is None
+            assert metadata["constant_oas_bps"] == 0.0
         assert report["target_acceptance"][target]["output_acceptance"]["effective_duration"]["output_unit"] == "years"
         assert result["method_results"][target]["generated_artifact"]["is_fresh_build"]
     assert observed
@@ -187,6 +196,7 @@ def test_t89_fresh_offline_run_requires_duration_and_authored_tree_controls(monk
 
 @pytest.mark.parametrize("value, metadata", [
     (True, {}), (float("inf"), {}), (float("nan"), {}),
+    (5.5, {}),
     (5.5, {"status": "failed"}), (5.5, {"output_unit": "days"}),
 ])
 def test_duration_bridge_rejects_raw_bad_measure_before_float_conversion(monkeypatch, value, metadata):
@@ -202,8 +212,98 @@ def test_duration_bridge_rejects_raw_bad_measure_before_float_conversion(monkeyp
         )
 
 
+@pytest.mark.parametrize("measure_name,target_id", [
+    ("OASDuration", "oas_bump_duration"),
+    ("Duration", "same_payoff_parallel_duration"),
+])
+@pytest.mark.parametrize("missing_key", [
+    "measure", "unit", "output_unit", "status", "resolved_derivative_method",
+    "derivative_method_category", "derivative_method", "bump_bps", "anchor_price",
+])
+def test_duration_bridge_requires_producer_metadata(
+    monkeypatch, measure_name, target_id, missing_key,
+):
+    from trellis.agent.task_analytics import evaluate_comparison_analytics
+    from trellis.analytics.result import ScalarRiskMeasureOutput
+
+    metadata = {
+        "measure": measure_name, "unit": "years", "output_unit": "years", "status": "passed",
+        "resolved_derivative_method": "parallel_curve_bump",
+        "derivative_method_category": "finite_difference_bump",
+        "derivative_method": "finite_difference", "bump_bps": 25.0,
+        "anchor_price": 96.0, "constant_oas_bps": 0.0, "market_price": None,
+    }
+    metadata.pop(missing_key)
+    measure_cls = OASDuration if measure_name == "OASDuration" else Duration
+    monkeypatch.setattr(measure_cls, "compute", lambda *args, **kwargs: ScalarRiskMeasureOutput(5.5, metadata=metadata))
+    with pytest.raises(ValueError):
+        evaluate_comparison_analytics(
+            object(), object(), target_id=target_id,
+            contract=_task()["cross_validate"]["analytics_contract"], anchor_price=96.0,
+        )
+
+
+@pytest.mark.parametrize("key,value", [
+    ("measure", "Duration"), ("market_price", 96.0), ("constant_oas_bps", 1.0),
+    ("anchor_price", 100.0),
+    ("market_price", "missing"), ("constant_oas_bps", "missing"),
+    ("constant_oas_bps", False),
+])
+def test_oas_duration_bridge_rejects_wrong_producer_identity_or_anchor(monkeypatch, key, value):
+    from trellis.agent.task_analytics import evaluate_comparison_analytics
+    from trellis.analytics.result import ScalarRiskMeasureOutput
+
+    metadata = {
+        "measure": "OASDuration", "unit": "years", "output_unit": "years", "status": "passed",
+        "resolved_derivative_method": "parallel_curve_bump",
+        "derivative_method_category": "finite_difference_bump",
+        "derivative_method": "finite_difference", "bump_bps": 25.0,
+        "anchor_price": 96.0, "constant_oas_bps": 0.0, "market_price": None,
+    }
+    if value == "missing":
+        metadata.pop(key)
+    else:
+        metadata[key] = value
+    monkeypatch.setattr(OASDuration, "compute", lambda *args, **kwargs: ScalarRiskMeasureOutput(5.5, metadata=metadata))
+    with pytest.raises(ValueError):
+        evaluate_comparison_analytics(
+            object(), object(), target_id="oas_bump_duration",
+            contract=_task()["cross_validate"]["analytics_contract"], anchor_price=96.0,
+        )
+
+
+@pytest.mark.parametrize("missing_key", [None, "unit", "output_unit", "status", "derivative_method_category"])
+def test_duration_output_validation_requires_complete_execution_metadata(missing_key):
+    from trellis.agent.task_analytics import validated_comparison_analytics_values
+
+    contract = _task()["cross_validate"]["analytics_contract"]
+    metadata = {
+        "measure": "OASDuration", "unit": "years", "output_unit": "years", "status": "passed",
+        "resolved_derivative_method": "parallel_curve_bump",
+        "derivative_method_category": "finite_difference_bump",
+        "derivative_method": "finite_difference", "bump_bps": 25.0,
+        "anchor_price": 96.0, "constant_oas_bps": 0.0, "market_price": None,
+        "denominator": contract["denominator"], "risk_coordinate": contract["risk_coordinate"],
+        "reference_role": contract["reference_role"],
+    }
+    payload = {"effective_duration": {
+        "value": 5.5, "unit": "years", "status": "passed", "metadata": metadata,
+    }}
+    kwargs = {"target_id": "oas_bump_duration", "contract": contract, "anchor_price": 96.0}
+    if missing_key:
+        metadata.pop(missing_key)
+        with pytest.raises(ValueError):
+            validated_comparison_analytics_values(payload, **kwargs)
+    else:
+        values, _ = validated_comparison_analytics_values(payload, **kwargs)
+        assert values == {"effective_duration": 5.5}
+        metadata["constant_oas_bps"] = False
+        with pytest.raises(ValueError):
+            validated_comparison_analytics_values(payload, **kwargs)
+
+
 @pytest.mark.global_workflow
-@pytest.mark.parametrize("mode", ["mismatch", "failed_status", "missing", "exception"])
+@pytest.mark.parametrize("mode", ["mismatch", "failed_status", "missing", "exception", "untagged_equal", "delegated_duration"])
 def test_t89_real_run_fails_duration_defect_while_prices_agree(monkeypatch, tmp_path, isolated_task_artifacts, mode):
     from trellis.agent.task_runtime import run_task
     from trellis.analytics.result import ScalarRiskMeasureOutput
@@ -215,6 +315,10 @@ def test_t89_real_run_fails_duration_defect_while_prices_agree(monkeypatch, tmp_
             return None
         if mode == "failed_status":
             return ScalarRiskMeasureOutput(5.533555119264439, metadata={"status": "failed"})
+        if mode == "untagged_equal":
+            return 5.533555119264439
+        if mode == "delegated_duration":
+            return Duration(bump_bps=25.0).compute(*args[1:], **kwargs)
         return 6.0
 
     monkeypatch.setattr(OASDuration, "compute", bad_measure)
@@ -315,6 +419,8 @@ def test_duration_comparison_fails_bad_output_even_when_prices_agree(monkeypatch
                 "market_price": None, "constant_oas_bps": 0.0, "anchor_price": anchor_price,
                 "denominator": contract["denominator"], "risk_coordinate": contract["risk_coordinate"],
                 "reference_role": contract["reference_role"],
+                "unit": "years", "output_unit": "years", "status": "passed",
+                "derivative_method_category": "finite_difference_bump",
             },
         }}
         # Mutate the reference as well: +inf must not make the tolerance infinite.

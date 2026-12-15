@@ -877,14 +877,20 @@ measures over the bound payoff and validates finite non-boolean values, years,
 successful status, the current-price denominator, the 25 bp shock and resolved
 finite-difference provenance before extracting scalars. Per-output units and
 provenance survive in ``output_metadata`` and target ``output_acceptance``.
+The bridge checks the producer's execution metadata before adding the task's
+denominator definition, risk coordinate and reference role. The OAS lane
+requires its own measure identity, a numeric zero spread and a null market
+price. Returning a bare number or the reference measure's output fails even
+when the duration agrees. The report reader repeats these checks.
 Existing ``output_tolerances_pct`` performs the relative-duration comparison.
 Missing, failed, non-finite, misunitized, or mismatched duration fails the task
 even when both holder prices agree; no external oracle is claimed.
 Direct ``run_task`` calls recognize the reserved, whitespace-normalized ``T89``
 ID independently of mutable corpus/manifest labels and validate its exact
-contract before market construction or build attempts. Contradictory task kinds
-cannot redirect T89 through the early FpML dispatcher; ordinary FpML conformance
-requests retain their existing dispatch behavior.
+contract before deriving descriptions, semantics or comparison targets.
+Malformed requests produce a persisted failure with zero attempts before
+market construction. Contradictory task kinds cannot redirect T89 through
+the early FpML dispatcher. Ordinary FpML requests retain their existing behavior.
 
 ``T09`` follows the same fail-closed boundary for a different reason. Its title
 requests a step-up issuer-callable bond but the retained row does not author

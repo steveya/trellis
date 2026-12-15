@@ -412,6 +412,14 @@ an internal same-payoff, same-model identity with relative tolerance
 ``0.000001%`` of reference duration; it is not an independent pricing oracle,
 a market-price OAS calibration test, or a Vega proof.
 
+Both measures return float-like ``ScalarRiskMeasureOutput`` values. Their
+metadata identify the measure, units in years and calculation status.
+Finite differences report the executed bump and denominator price.
+``OASDuration`` also reports the fixed spread and any supplied market price.
+Autodiff retains its own derivative method. A zero anchor returns numeric
+zero for compatibility with status ``undefined_zero_anchor``. Such an output
+cannot establish a successful duration comparison.
+
 Product-Family Gradient Matrix
 ------------------------------
 

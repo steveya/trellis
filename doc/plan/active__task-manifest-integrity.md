@@ -40,7 +40,7 @@ legacy baseline remains an incompleteness inventory, never permission to price.
 | 10 | `QUA-1247` | In Progress | Six authored pricing/analytics contracts and an exact T82 hold replace seven title-derived bootstraps |
 | 10.1 | `QUA-1255` | Done | T02/T17 receive authored callable pricing fixtures |
 | 10.2 | `QUA-1260` | Done | Date-preserving parallel curve shifts support the authored callable fixture |
-| 10.3 | `QUA-1258` | Backlog | T89 receives an authored same-payoff, constant-zero-OAS duration comparison; prerequisites are Done |
+| 10.3 | `QUA-1258` | In Progress | T89 receives an authored same-payoff, constant-zero-OAS duration comparison; prerequisites are Done |
 | 10.4 | `QUA-1262` | In Progress | T82 receives an exact proof hold listing missing analytics inputs, with zero execution attempts |
 | 10.5 | `QUA-1254` | In Progress | T73 receives an authored payer swap-NPV exercise-value proof, without settlement-lifecycle claims |
 | 10.6 | `QUA-1256` | In Progress | E22 receives an authored cap-strip contract with independent lognormal forward-marginal MC |

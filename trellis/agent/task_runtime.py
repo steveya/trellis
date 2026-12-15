@@ -2301,8 +2301,26 @@ def run_task(
     llm_cassette_metadata: Mapping[str, Any] | None = None,
 ) -> dict:
     """Execute one task with separate artifact-freshness and source-origin policy."""
-    assert_executable_task_disposition([task])
     is_t89_duration_proof = str(task.get("id") or "").strip() == "T89"
+    task_admission_error = None
+    if is_t89_duration_proof:
+        from trellis.agent.task_manifest_validation import (
+            TaskManifestValidationError,
+            assert_executable_task_selection,
+        )
+
+        # The reserved ID, not mutable provenance labels, identifies this
+        # proof. Validate before deriving anything from its authored fields.
+        try:
+            assert_executable_task_selection([{
+                **task, "task_definition_manifest": "TASKS_PROOF_LEGACY.yaml",
+            }])
+        except TaskManifestValidationError as exc:
+            # Preserve the normal result/persistence path without attempting
+            # semantic setup on the rejected contract.
+            task_admission_error = exc
+    else:
+        assert_executable_task_disposition([task])
     if (
         str(task.get("task_kind") or "").strip() == "fpml_conformance"
         and not is_t89_duration_proof
@@ -2334,25 +2352,38 @@ def run_task(
     recovery_mode_value = normalize_recovery_mode(recovery_mode)
     generation_policy_value = normalize_generation_policy(generation_policy)
     task_id = task["id"]
-    description = _effective_task_description(task)
-    instrument_identity = task_to_instrument_identity(task)
-    instrument_type = instrument_identity.instrument_type
-    semantic_contract = task_to_semantic_contract(task)
-    semantic_instrument_type = _semantic_contract_instrument_type(semantic_contract)
-    if semantic_instrument_type is not None and (
-        instrument_type is None
-        or instrument_identity.source
-        in {"task.title_or_description", "task.title_description_or_targets"}
-    ):
-        instrument_type = semantic_instrument_type
+    if task_admission_error is not None:
+        task_title = task.get("title", "")
+        description = ""
         instrument_identity = InstrumentIdentityResolution(
-            instrument_type=instrument_type,
-            source="semantic_contract.product.instrument_class",
+            instrument_type=None, source="task_contract_rejected",
         )
-    construct_methods = _task_construct_methods(task)
-    comparison_targets = _task_comparison_targets(task, construct_methods)
+        instrument_type = None
+        semantic_contract = None
+        construct_methods = []
+        comparison_targets = []
+        computational_problem_report = None
+    else:
+        task_title = task["title"]
+        description = _effective_task_description(task)
+        instrument_identity = task_to_instrument_identity(task)
+        instrument_type = instrument_identity.instrument_type
+        semantic_contract = task_to_semantic_contract(task)
+        semantic_instrument_type = _semantic_contract_instrument_type(semantic_contract)
+        if semantic_instrument_type is not None and (
+            instrument_type is None
+            or instrument_identity.source
+            in {"task.title_or_description", "task.title_description_or_targets"}
+        ):
+            instrument_type = semantic_instrument_type
+            instrument_identity = InstrumentIdentityResolution(
+                instrument_type=instrument_type,
+                source="semantic_contract.product.instrument_class",
+            )
+        construct_methods = _task_construct_methods(task)
+        comparison_targets = _task_comparison_targets(task, construct_methods)
+        computational_problem_report = classify_stochastic_vol_task(task)
     comparison_task = len(comparison_targets) > 1
-    computational_problem_report = classify_stochastic_vol_task(task)
     computational_problem_payload = (
         computational_problem_report.to_payload()
         if computational_problem_report is not None
@@ -2384,7 +2415,7 @@ def run_task(
     ).to_payload()
 
     print(f"\n{'=' * 60}")
-    print(f"  {task_id}: {task['title']}")
+    print(f"  {task_id}: {task_title}")
     print(f"  instrument_type={instrument_type}")
     if construct_methods:
         print(f"  construct_methods={construct_methods}")
@@ -2405,7 +2436,7 @@ def run_task(
     t0 = timer()
     result_data = {
         "task_id": task_id,
-        "title": task["title"],
+        "title": task_title,
         "instrument_type": instrument_type,
         "instrument_identity_source": instrument_identity.source,
         "start_time": now_fn().isoformat(),
@@ -2440,16 +2471,12 @@ def run_task(
         result_data["computational_problem"] = computational_problem_payload
     if llm_cassette_payload is not None:
         result_data["llm_cassette"] = llm_cassette_payload
+    if task_admission_error is not None:
+        result_data["attempts"] = 0
 
     try:
-        if is_t89_duration_proof:
-            from trellis.agent.task_manifest_validation import assert_executable_task_selection
-
-            # The reserved ID, not mutable provenance labels, identifies this
-            # proof. Direct callers cannot remove its required-output contract.
-            assert_executable_task_selection([{
-                **task, "task_definition_manifest": "TASKS_PROOF_LEGACY.yaml",
-            }])
+        if task_admission_error is not None:
+            raise task_admission_error
         expected_honest_block = _expected_honest_block_for_task(task)
         if expected_honest_block is not None:
             raise ExpectedTaskHonestBlock(expected_honest_block)

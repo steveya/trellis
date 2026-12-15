@@ -61,6 +61,19 @@ def test_callable_durations_preserve_authored_dated_curve_and_model_parameters()
     assert float(duration) == pytest.approx(expected, rel=1e-12)
     assert oas_duration == pytest.approx(expected, rel=1e-12)
     assert duration.metadata["resolved_derivative_method"] == "parallel_curve_bump"
+    for measure_name, value in (("Duration", duration), ("OASDuration", oas_duration)):
+        assert isinstance(value, float)
+        assert value.metadata["measure"] == measure_name
+        assert value.metadata["unit"] == "years"
+        assert value.metadata["output_unit"] == "years"
+        assert value.metadata["status"] == "passed"
+        assert value.metadata["derivative_method"] == "finite_difference"
+        assert value.metadata["resolved_derivative_method"] == "parallel_curve_bump"
+        assert value.metadata["derivative_method_category"] == "finite_difference_bump"
+        assert value.metadata["bump_bps"] == bump_bps
+        assert value.metadata["anchor_price"] == pytest.approx(base_price)
+    assert oas_duration.metadata["market_price"] is None
+    assert oas_duration.metadata["constant_oas_bps"] == 0.0
     shifted_markets = [observed for observed in observed_markets if observed is not market]
     assert len(shifted_markets) == 4
     assert sorted(observed.discount.flat_rate for observed in shifted_markets) == pytest.approx(
@@ -81,3 +94,62 @@ def test_callable_durations_preserve_authored_dated_curve_and_model_parameters()
         )
     assert market.discount is curve
     assert curve.flat_rate == 0.05
+
+
+@pytest.mark.parametrize("measure_cls", [Duration, OASDuration])
+def test_zero_anchor_duration_stays_numeric_without_claiming_executed_bumps(monkeypatch, measure_cls):
+    task = next(task for task in load_task_manifest("TASKS_PROOF_LEGACY.yaml") if task["id"] == "T02")
+    market, _ = build_market_state_for_task(task)
+    payoff = CallableBondPayoff(CallableBondSpec(**benchmark_spec_overrides(task)))
+    monkeypatch.setattr("trellis.analytics.measures._cached_rate_bundle", lambda *args: None)
+    monkeypatch.setattr(payoff, "evaluate", lambda *_: pytest.fail("Zero anchor must not reprice"))
+    result = measure_cls().compute(payoff, market, base_price=0.0, _cache={"base_price": 0.0})
+    assert isinstance(result, float)
+    assert result == 0.0
+    assert result.metadata["status"] == "undefined_zero_anchor"
+    assert result.metadata["unit"] == "years"
+    assert "resolved_derivative_method" not in result.metadata
+
+
+def test_duration_zero_autodiff_anchor_is_undefined(monkeypatch):
+    monkeypatch.setattr("trellis.analytics.measures._cached_rate_bundle", lambda *args: {
+        "duration": 0.0, "price": 0.0, "metadata": {},
+    })
+    result = Duration().compute(object(), object())
+    assert result == 0.0
+    assert result.metadata["status"] == "undefined_zero_anchor"
+
+
+def test_duration_metadata_does_not_turn_autodiff_into_bump_evidence(monkeypatch):
+    from trellis.analytics.derivative_methods import derivative_method_payload
+
+    metadata = derivative_method_payload("autodiff_public_curve")
+    monkeypatch.setattr("trellis.analytics.measures._cached_rate_bundle", lambda *args: {
+        "duration": 5.5, "metadata": metadata,
+    })
+    result = Duration(25.0).compute(object(), object())
+    assert result == 5.5
+    assert result.metadata["measure"] == "Duration"
+    assert result.metadata["derivative_method"] == "autodiff"
+    assert result.metadata["resolved_derivative_method"] == "autodiff_public_curve"
+    assert result.metadata["reporting_bump_bps"] == 25.0
+    assert "bump_bps" not in result.metadata
+
+
+def test_oas_duration_reports_actual_solved_anchor_without_changing_calculation(monkeypatch):
+    task = next(task for task in load_task_manifest("TASKS_PROOF_LEGACY.yaml") if task["id"] == "T02")
+    market, _ = build_market_state_for_task(task)
+    payoff = CallableBondPayoff(CallableBondSpec(**benchmark_spec_overrides(task)))
+    monkeypatch.setattr("trellis.analytics.measures._callable_market_price_oas_bps", lambda *args, **kwargs: 12.5)
+    monkeypatch.setattr(payoff, "evaluate", lambda ms: 100.0 * ms.discount.discount(5.0))
+    result = OASDuration(market_price=97.0, bump_bps=25.0).compute(payoff, market)
+    expected = (
+        100.0 * market.discount.shift(-12.5).discount(5.0)
+        - 100.0 * market.discount.shift(37.5).discount(5.0)
+    ) / (2.0 * 0.0025 * 97.0)
+    assert result == pytest.approx(expected)
+    assert result.metadata["measure"] == "OASDuration"
+    assert result.metadata["market_price"] == 97.0
+    assert result.metadata["constant_oas_bps"] == 12.5
+    assert result.metadata["anchor_price"] == 97.0
+    assert result.metadata["bump_bps"] == 25.0
