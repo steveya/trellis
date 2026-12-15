@@ -112,3 +112,24 @@ def test_missing_extension(monkeypatch):
     assert eq.price_vanilla_equity_option_tree(MARKET, SPEC, n_steps=29) == pytest.approx(expected)
     assert algebra.price_on_lattice(lat, contract()) == pytest.approx(expected)
     assert lat._lattice_last_pricing_path != "fast_obstacle_cpp"
+
+
+def test_nonterminal_nan_propagates(backend):
+    from math import isnan
+    lat = build(3)
+    lat.set_state(1, 0, float("nan"))
+    assert isnan(algebra.value_on_lattice(lat, contract()).root_value)
+    assert isnan(algebra.price_on_lattice(lat, contract()))
+
+
+def test_replaced_calibration_is_used(backend, monkeypatch):
+    original = algebra.CALIBRATION_STRATEGIES["none"]
+
+    class CustomDiscount:
+        def calibrate(self, *args, **kwargs):
+            result = original.calibrate(*args, **kwargs)
+            result.lattice.set_discount(0, 0, 0.)
+            return result
+
+    monkeypatch.setitem(algebra.CALIBRATION_STRATEGIES, "none", CustomDiscount())
+    assert eq.price_vanilla_equity_option_tree(MARKET, SPEC, n_steps=29) == 0.

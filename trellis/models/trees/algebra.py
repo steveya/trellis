@@ -793,6 +793,9 @@ CALIBRATION_STRATEGIES: dict[str, CalibrationStrategy] = {
 }
 
 
+_STANDARD_ANALYTICAL = CALIBRATION_STRATEGIES["none"]
+
+
 def _attach_lattice_metadata(lattice, *, topology: LatticeTopologySpec, mesh: LatticeMeshSpec, model: LatticeModelSpec, calibration_target: object | None, diagnostics: CalibrationDiagnostics) -> None:
     lattice._lattice_topology_spec = topology
     lattice._lattice_mesh_spec = mesh
